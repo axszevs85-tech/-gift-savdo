@@ -1,6 +1,8 @@
 import logging
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M
-from core import CAT, HOME, PAGE_SIZE, esc, load_catalog, show, ton, view_list
+from core import (
+    ADMIN_ID, CAT, HOME, PAGE_SIZE, esc, load_catalog, show, ton, view_list,
+)
 
 SORTS = {
     "price_asc": "Arzon → qimmat",
@@ -78,6 +80,15 @@ async def show_gift(q, c, gid):
         "━━━━━━━━━━━━\n"
         f"💰 Jami: <b>{ton(g['price'])} TON</b>"
     )
+    if q.from_user.id == ADMIN_ID:
+        base = g.get("base", 0)
+        profit = g["price"] - base
+        text += (
+            "\n\n🔒 <i>Faqat admin uchun</i>\n"
+            f"Marketapp narxi: {ton(g.get('base_day', 0))} TON/kun\n"
+            f"Marketapp jami: {ton(base)} TON\n"
+            f"Foyda: <b>{ton(profit)} TON</b> (tarmoq komissiyasiz)"
+        )
     kb = M(
         [
             [B("✅ Ijaraga olish", callback_data=f"b:{gid}")],
