@@ -237,3 +237,44 @@ async def show(q, text, kb=None, photo=None):
         except Exception as e:
             logging.warning("Rasm yuborilmadi: %s", e)
     await msg.chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+
+# ------------------------------------------------ kurs va format
+
+import json
+import urllib.request
+
+_RATE = {"v": 0.0, "ts": 0.0}
+
+
+def rate():
+    """1 TON = necha so'm (10 daqiqa keshlanadi)."""
+    if _RATE["v"] and time.time() - _RATE["ts"] < 600:
+        return _RATE["v"]
+    try:
+        url = (
+            "https://api.coingecko.com/api/v3/simple/price"
+            "?ids=the-open-network&vs_currencies=uzs"
+        )
+        with urllib.request.urlopen(url, timeout=5) as r:
+            v = float(json.load(r)["the-open-network"]["uzs"])
+        _RATE.update(v=v, ts=time.time())
+        return v
+    except Exception as e:
+        logging.warning("Kurs olinmadi: %s", e)
+        return _RATE["v"] or float(os.getenv("TON_UZS", "30000"))
+
+
+def uzs(t):
+    """TON miqdorini so'mga o'tkazadi."""
+    n = int(round(to_num(t) * rate(), -2))
+    return f"{n:,}".replace(",", " ") + " so'm"
+
+
+def money(t):
+    """Masalan: 1.5 TON (~45 000 so'm)"""
+    return f"{ton(to_num(t))} TON (~{uzs(t)})"
+
+
+def short(addr):
+    a = str(addr)
+    return a if len(a) <= 12 else a[:6] + "..." + a[-4:]
