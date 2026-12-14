@@ -54,12 +54,16 @@ def markup():
 
 
 def add_user(uid):
-    db.execute("INSERT OR IGNORE INTO users(id,joined) VALUES(?,?)", (uid, int(time.time())))
+    db.execute(
+        "INSERT OR IGNORE INTO users(id,joined) VALUES(?,?)", (uid, int(time.time()))
+    )
     db.commit()
 
 
 def move_status(oid, old, new):
-    cur = db.execute("UPDATE orders SET status=? WHERE id=? AND status=?", (new, oid, old))
+    cur = db.execute(
+        "UPDATE orders SET status=? WHERE id=? AND status=?", (new, oid, old)
+    )
     db.commit()
     return cur.rowcount == 1
 
@@ -122,7 +126,9 @@ def parse_gift(item):
     if not addr:
         return None
     raw_day = to_ton(
-        deep_find(item, "price_per_day", "daily_price", "price_day", "rent_price_per_day")
+        deep_find(
+            item, "price_per_day", "daily_price", "price_day", "rent_price_per_day"
+        )
     )
     days = to_num(
         deep_find(
@@ -145,15 +151,17 @@ def parse_gift(item):
     return {
         "gid": hashlib.md5(str(addr).encode()).hexdigest()[:10],
         "addr": str(addr),
-        "name": str(deep_find(item, "item_name", "name", "title") or "Gift"),
+        "name": str(
+            deep_find(item, "nft_name", "item_name", "name", "title") or "Gift"
+        ),
         "per_day": per_day,
+        "base_day": round(raw_day, 3),
+        "base": round(raw_day * days, 3),
         "days": days,
         "price": round(per_day * days, 3),
         "img": img,
-    }
-
-
-# ------------------------------------------------ katalog
+                }
+    # ------------------------------------------------ katalog
 
 CAT = {"ts": 0.0, "items": {}, "sample": ""}
 
@@ -209,7 +217,9 @@ async def show(q, text, kb=None, photo=None):
     msg = q.message
     if not photo and not msg.photo:
         try:
-            await q.edit_message_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+            await q.edit_message_text(
+                text, parse_mode=ParseMode.HTML, reply_markup=kb
+            )
             return
         except BadRequest as e:
             if "not modified" in str(e).lower():
