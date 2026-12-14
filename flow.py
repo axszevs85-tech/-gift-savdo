@@ -190,6 +190,12 @@ async def sig(u: Update, c: ContextTypes.DEFAULT_TYPE):
     """Vaqtinchalik: texnik ma'lumot yuboradi."""
     if not u.effective_user or u.effective_user.id != ADMIN_ID:
         return
-    t = f"{inspect.signature(MC.rent_nft)}\n{inspect.signature(MC.connect_tonconnect)}"
-    await u.message.reply_text(t[:3500])
-    await u.message.reply_text(CAT["sample"] or "Katalog bo'sh")
+    from MarketappAPI.types import models as m
+
+    out = []
+    for n in dir(m):
+        cls = getattr(m, n)
+        if ("Rent" in n or "TonConnect" in n) and hasattr(cls, "model_fields"):
+            f = ", ".join(f"{k}: {v.annotation}" for k, v in cls.model_fields.items())
+            out.append(f"{n}: {f}")
+    await u.message.reply_text(("\n\n".join(out) or "topilmadi")[:3500])
