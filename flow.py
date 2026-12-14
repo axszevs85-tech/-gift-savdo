@@ -99,9 +99,11 @@ async def show_my(q):
             line += f" · {t} gacha"
         lines.append(line)
     await show(q, "📦 <b>Ijaralarim</b>\n\n" + "\n\n".join(lines), M([HOME]))
+
+
 async def receipt(u: Update, c: ContextTypes.DEFAULT_TYPE):
-      if not u.message or not u.effective_user:
-         return
+    if not u.message or not u.effective_user:
+        return
     row = db.execute(
         "SELECT id,name,price FROM orders WHERE user_id=? AND status='waiting_payment' ORDER BY id DESC",
         (u.effective_user.id,),
