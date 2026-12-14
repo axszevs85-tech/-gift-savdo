@@ -1,9 +1,7 @@
-import inspect
 import logging
 import time
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M, Update
 from telegram.ext import ContextTypes
-from MarketappAPI import MarketappClient as MC
 import marketapp as ma
 from catalog import view
 from core import ADMIN_ID, CAT, CARD, HOME, db, esc, money, move_status, show, ton
@@ -59,7 +57,7 @@ async def buy(q, c, gid):
         f"🧾 <b>Buyurtma #{oid}</b>\n\n"
         f"🎁 {esc(g['name'])}\n"
         f"📅 {g['days']} kun\n"
-        f"💰 <b>{ton(g['price'])} TON</b>\n\n"
+        f"💰 <b>{money(g['price'])}</b>\n\n"
         f"💳 To'lov:\n<code>{esc(CARD)}</code>\n\n"
         "📸 To'lovdan so'ng <b>chek rasmini</b> yuboring."
     )
@@ -101,9 +99,7 @@ async def show_my(q):
             line += f" · {t} gacha"
         lines.append(line)
     await show(q, "📦 <b>Ijaralarim</b>\n\n" + "\n\n".join(lines), M([HOME]))
-
-
-async def receipt(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    async def receipt(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if not u.message or not u.effective_user:
         return
     row = db.execute(
