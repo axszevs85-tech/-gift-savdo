@@ -1,0 +1,24 @@
+{
+  "updated_at": 1765995600,
+  "currency": "UZS",
+  "items": [
+    {
+      "id": "demo-1",
+      "name": "Plush Pepe",
+      "num": "#1042",
+      "dayUzs": 45000,
+      "free": true,
+      "img": null,
+      "emoji": "🐸"
+    },
+    {
+      "id": "demo-2",
+      "name": "Durov's Cap",
+      "num": "#2189",
+      "dayUzs": 60000,
+      "free": true,
+      "img": null,
+      "emoji": "🧢"
+    }
+  ]
+}
