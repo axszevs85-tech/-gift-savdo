@@ -2,60 +2,736 @@
 <html lang="uz">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Arenda Gift — Mini App</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ArendagaGift — Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    body { font-family: Arial, sans-serif; margin: 0; padding: 14px; background: #111318; color: #fff; }
-    h2 { margin: 0 0 12px; font-size: 18px; }
-    .card { background: #1b1f2a; border-radius: 12px; padding: 12px; margin-bottom: 12px; border: 1px solid #2b3142; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-    select, button { padding: 8px 10px; border-radius: 8px; border: none; font-size: 14px; }
-    select { background: #262c3b; color: #fff; flex: 1; }
-    button { background: #2ea6ff; color: #fff; font-weight: bold; cursor: pointer; }
-  </style>
-</head>
-<body>
-  <h2>🎁 Giftlar katalogi</h2>
-  <div id="list"></div>
+    :root {
+      --bg: #080f18;
+      --bg-2: #0d1724;
+      --card: #121e2e;
+      --card-2: #17263a;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f7fc;
+      --muted: #8fa2b8;
+      --blue: #2997ff;
+      --blue-soft: rgba(41, 151, 255, 0.16);
+      --gold: #f5b942;
+      --green: #28c76f;
+      --red: #ff5b5c;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #122338 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 84px;
+    }
+
+    /* Splash screen */
+    #splash {
+      position: fixed;
+      inset: 0;
+      z-index: 99;
+      background: radial-gradient(circle at 50% 35%, #152942 0%, #070d15 75%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+    #splash.hide { opacity: 0; visibility: hidden; }
+    .splash-sub-top {
+      font-size: 11px;
+      letter-spacing: 2.4px;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .splash-card {
+      width: 176px;
+      height: 224px;
+      border-radius: 22px;
+      background: linear-gradient(155deg, #1b283b 0%, #0f1722 100%);
+      border: 1px solid rgba(245, 185, 66, 0.28);
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.65), 0 0 36px rgba(245, 185, 66, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px;
+      transform: rotate(-3deg);
+    }
+    .splash-tag {
+      font-size: 9px;
+      letter-spacing: 1.6px;
+      color: #c8d4e3;
+      opacity: 0.85;
+      align-self: flex-start;
+    }
+    .splash-gift-circle {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(245,185,66,0.22), rgba(41,151,255,0.06));
+      border: 1px solid rgba(245,185,66,0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 46px;
+    }
+    .splash-foot {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--gold);
+      letter-spacing: 1.2px;
+    }
+    .splash-brand {
+      margin-top: 26px;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+    }
+    .splash-brand span { color: var(--blue); }
+    .splash-hint {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: rgba(8, 15, 24, 0.86);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand-box { display: flex; align-items: center; gap: 10px; }
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f5b942, #e08e1b);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      color: #111;
+      font-weight: 700;
+    }
+    .brand-title { font-size: 16px; font-weight: 700; line-height: 1.15; }
+    .brand-sub { font-size: 11px; color: var(--muted); }
+    .bal-pill {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .bal-plus {
+      color: var(--blue);
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .container { padding: 14px; }
+
+    /* Hero banner */
+    .hero {
+      background: linear-gradient(120deg, #11243b 0%, #15314d 60%, #1b3f5e 100%);
+      border: 1px solid rgba(41, 151, 255, 0.25);
+      border-radius: 18px;
+      padding: 16px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .hero h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.25; }
+    .hero p { margin: 0 0 10px; font-size: 12px; color: #c4d5e8; }
+    .hero-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #6ab7ff;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .hero-badge {
+      background: rgba(8, 15, 24, 0.55);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      padding: 10px 12px;
+      text-align: center;
+      min-width: 86px;
+    }
+    .hero-badge .cup { font-size: 28px; }
+    .hero-badge .tag { font-size: 9px; color: var(--gold); margin-top: 4px; letter-spacing: 0.6px; }
+
+    /* Search & filters */
+    .search-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .search-input {
+      flex: 1;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 14px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--muted); }
+    .sort-btn {
+      width: 44px;
+      border-radius: 13px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 14px;
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--blue);
+      color: #fff;
+      border-color: var(--blue);
+    }
+
+    /* Grid cards */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .gift-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+    .gift-art {
+      position: relative;
+      height: 152px;
+      background: var(--art-bg, linear-gradient(145deg, #273b52, #182536));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 56px;
+    }
+    .gift-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .status-pill {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(8, 15, 24, 0.72);
+      backdrop-filter: blur(6px);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot-free { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .dot-busy { width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+    .fav-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(8, 15, 24, 0.65);
+      color: #fff;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .gift-body { padding: 11px 12px 12px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+    .gift-kicker { font-size: 9px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; margin-bottom: 4px;
+    <body>
+
+  <!-- Splash -->
+  <div id="splash">
+    <div class="splash-sub-top">GIFTING. REIMAGINED</div>
+    <div class="splash-card">
+      <div class="splash-tag">THE GIFT COLLECTION</div>
+      <div class="splash-gift-circle">🎁</div>
+      <div class="splash-foot">
+        <span>ARENDAGAGIFT</span>
+        <span>01</span>
+      </div>
+    </div>
+    <div class="splash-brand">Arendaga<span>Gift</span></div>
+    <div class="splash-hint">Giftlar siz uchun tayyorlanmoqda...</div>
+  </div>
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="brand-box">
+      <div class="brand-logo">🎁</div>
+      <div>
+        <div class="brand-title">ArendagaGift</div>
+        <div class="brand-sub">profilingizga yarashadi</div>
+      </div>
+    </div>
+    <div class="bal-pill" onclick="switchTab('bonus')">
+      <span>👛</span>
+      <span id="topBalance">0 so'm</span>
+      <span class="bal-plus">+</span>
+    </div>
+  </div>
+
+  <!-- Tab: Do'kon -->
+  <div id="tab-shop" class="container">
+    <div class="hero">
+      <div>
+        <h2>Sevimli giftingizni ijaraga oling. O'zingizni yangicha ifodalang.</h2>
+        <p>Tez va xavfsiz ulanish • Narxlar so'mda • 4+ ijarada chegirma</p>
+        <a class="hero-link" onclick="openHow()">Qanday ishlaydi? ↗</a>
+      </div>
+      <div class="hero-badge">
+        <div class="cup">🏆</div>
+        <div class="tag">THE GIFT EDIT / 01</div>
+      </div>
+    </div>
+
+    <div class="search-row">
+      <input id="searchInput" class="search-input" type="text" placeholder="Gift nomi yoki raqami" oninput="renderGifts()" />
+      <button class="sort-btn" onclick="cycleSort()" title="Saralash">⇅</button>
+    </div>
+
+    <div class="chips">
+      <button class="chip active" data-filter="all" onclick="setFilter('all', this)">Barchasi</button>
+      <button class="chip" data-filter="free" onclick="setFilter('free', this)">Bo'sh</button>
+      <button class="chip" data-filter="busy" onclick="setFilter('busy', this)">Band</button>
+      <button class="chip" data-filter="fav" onclick="setFilter('fav', this)">Yoqtirganlar</button>
+    </div>
+
+    <div id="giftsGrid" class="grid"></div>
+  </div>
+
+  <!-- Tab: Ijaralarim -->
+  <div id="tab-rentals" class="container" style="display:none;">
+    <div class="section-card">
+      <h3 class="section-title">Ijaralarim</h3>
+      <p class="section-sub">Sayt orqali tanlangan so'nggi buyurtmalar ro'yxati</p>
+      <div id="myOrdersList"></div>
+    </div>
+  </div>
+
+  <!-- Tab: Bonuslar -->
+  <div id="tab-bonus" class="container" style="display:none;">
+    <div class="section-card">
+      <h3 class="section-title">Bonuslar</h3>
+      <p class="section-sub">Do'stlarni taklif qiling va bonus oling</p>
+      <div id="refLinkBox" class="ref-box">https://t.me/ArendagaGiftBot?start=ref_0</div>
+      <div class="btn-row">
+        <button class="btn-primary" onclick="copyRef()">📋 Havolani nusxalash</button>
+        <button class="btn-secondary" onclick="shareRef()">🔗 Ulashish</button>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="stats-3">
+        <div class="stat-box">
+          <div class="lbl">Taklif qilingan</div>
+          <div class="num" id="refCount">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">Faol do'stlar</div>
+          <div class="num" id="activeFriends">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">Ishlangan bonus</div>
+          <div class="num" id="earnedBonus">0 so'm</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h4 style="margin:0;font-size:15px;">Bosqich mukofotlari</h4>
+        <span style="font-size:12px;color:var(--muted);">Yana 5 ta faol do'st</span>
+      </div>
+      <div class="tier-item">
+        <div>
+          <div style="font-weight:700;font-size:13px;">👥 5 ta faol do'st · 10% chegirma</div>
+          <div style="font-size:11px;color:var(--muted);">1 martalik promokod (30 kun amal qiladi)</div>
+        </div>
+        <div class="tier-pill">🔒 5 ta qoldi</div>
+      </div>
+      <div class="tier-item">
+        <div>
+          <div style="font-weight:700;font-size:13px;">👥 10 ta faol do'st · 20% chegirma</div>
+          <div style="font-size:11px;color:var(--muted);">1 martalik promokod (30 kun amal qiladi)</div>
+        </div>
+        <div class="tier-pill">🔒 10 ta qoldi</div>
+      </div>
+      <div class="tier-item">
+        <div>
+          <div style="font-weight:700;font-size:13px;">👥 15 ta faol do'st · 30% chegirma</div>
+          <div style="font-size:11px;color:var(--muted);">1 martalik promokod (30 kun amal qiladi)</div>
+        </div>
+        <div class="tier-pill">🔒 15 ta qoldi</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: Profil -->
+  <div id="tab-profile" class="container" style="display:none;">
+    <div class="section-card">
+      <h3 class="section-title" id="profileName">Foydalanuvchi</h3>
+      <p class="section-sub" id="profileId">Telegram ID: —</p>
+      <div class="summary-box">
+        <div class="summary-row"><span>Valyuta</span><b>UZS (so'm)</b></div>
+        <div class="summary-row"><span>4+ ijara chegirmasi</span><b>10%</b></div>
+        <div class="summary-row"><span>Oylik obuna (30 kun)</span><b>10% chegirma</b></div>
+      </div>
+      <button class="btn-secondary" style="width:100%;" onclick="openHow()">❓ Qanday ishlaydi?</button>
+    </div>
+  </div>
+
+  <!-- Bottom nav -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" id="nav-shop" onclick="switchTab('shop')">
+      <span class="ico">🏪</span>
+      <span>Do'kon</span>
+    </button>
+    <button class="nav-btn" id="nav-rentals" onclick="switchTab('rentals')">
+      <span class="ico">🗂</span>
+      <span>Ijaralarim</span>
+    </button>
+    <button class="nav-btn" id="nav-bonus" onclick="switchTab('bonus')">
+      <span class="ico">🎁</span>
+      <span>Bonuslar</span>
+    </button>
+    <button class="nav-btn" id="nav-profile" onclick="switchTab('profile')">
+      <span class="ico">👤</span>
+      <span>Profil</span>
+    </button>
+  </nav>
+
+  <!-- Order modal -->
+  <div id="orderModal" class="modal-bg" onclick="closeModal(event)">
+    <div class="modal-sheet" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 id="mTitle" style="margin:0;font-size:18px;">Gift</h3>
+        <button class="sort-btn" onclick="hideModal()">✕</button>
+      </div>
+      <div id="mSub" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+
+      <div class="dur-grid" id="durGrid"></div>
+
+      <div class="summary-box">
+        <div class="summary-row"><span>Muddat</span><b id="mDaysText">1 kun</b></div>
+        <div class="summary-row"><span>Kunlik narx</span><b id="mPerDayText">0 so'm</b></div>
+        <div class="summary-row"><span>Jami to'lov</span><b id="mTotalText" style="color:#58aeff;">0 so'm</b></div>
+      </div>
+
+      <button id="mSubmitBtn" class="btn-primary" style="width:100%;padding:13px;" onclick="submitOrder()">
+        Botga buyurtma yuborish
+      </button>
+    </div>
+  </div>
 
   <script>
-    const tg = window.Telegram.WebApp;
-    tg.expand();
-
-    // Katalog ma'lumotlari (keyinchalik backend/API dan ham olish mumkin)
-    const gifts = [
-      { gid: "sample1", name: "Plush Pepe", perDayUzs: 65000, minDays: 1 },
-      { gid: "sample2", name: "Durov's Cap", perDayUzs: 95000, minDays: 1 }
-    ];
-
-    const listEl = document.getElementById("list");
-    gifts.forEach(g => {
-      const div = document.createElement("div");
-      div.className = "card";
-      div.innerHTML = `
-        <div><b>${g.name}</b></div>
-        <div style="margin-top:4px;color:#9aa5b4;">Kunlik: ${g.perDayUzs.toLocaleString("ru-RU")} so'm</div>
-        <div class="row">
-          <select id="dur-${g.gid}">
-            <option value="1:days">1 kun</option>
-            <option value="3:days">3 kun</option>
-            <option value="7:days">7 kun</option>
-            <option value="14:days">14 kun</option>
-            <option value="30:monthly">🗓 Oylik obuna (30 kun)</option>
-          </select>
-          <button onclick="rent('${g.gid}')">Ijaraga olish</button>
-        </div>
-      `;
-      listEl.appendChild(div);
-    });
-
-    function rent(gid) {
-      const [days, plan_type] = document.getElementById("dur-" + gid).value.split(":");
-      tg.sendData(JSON.stringify({ gid, days: Number(days), plan_type }));
-      tg.close();
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
     }
+
+    let GIFTS = [];
+    let activeFilter = "all";
+    let sortMode = "asc";
+    let favs = JSON.parse(localStorage.getItem("ag_favs") || "[]");
+    let localOrders = JSON.parse(localStorage.getItem("ag_orders") || "[]");
+    let selectedGift = null;
+    let selectedDays = 1;
+    let selectedPlan = "days";
+
+    const fmtUzs = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+
+    async function loadGiftsFromJson() {
+      try {
+        const res = await fetch("catalog.json?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) throw new Error("catalog.json topilmadi");
+        const data = await res.json();
+        GIFTS = (data.items || []).map(item => ({
+          id: item.id,
+          name: item.name,
+          num: item.num || "",
+          dayUzs: Number(item.dayUzs || 0),
+          free: item.free !== false,
+          img: item.img || null,
+          emoji: item.emoji || "🎁",
+          bg: item.bg || "linear-gradient(145deg, #273b52, #182536)"
+        }));
+      } catch (e) {
+        console.warn("Katalog yuklanmadi:", e);
+        GIFTS = [];
+      }
+      renderGifts();
+    }
+
+    function initUser() {
+      const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+      const uid = user ? user.id : 0;
+      const fullName = user ? [user.first_name, user.last_name].filter(Boolean).join(" ") : "Foydalanuvchi";
+      const botUsername = "ArendagaGiftBot";
+      document.getElementById("refLinkBox").textContent = `https://t.me/${botUsername}?start=ref_${uid}`;
+      document.getElementById("profileName").textContent = fullName;
+      document.getElementById("profileId").textContent = `Telegram ID: ${uid || "Aniqlanmadi"}`;
+    }
+
+    function setFilter(f, el) {
+      activeFilter = f;
+      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      if (el) el.classList.add("active");
+      renderGifts();
+    }
+
+    function cycleSort() {
+      sortMode = sortMode === "asc" ? "desc" : "asc";
+      renderGifts();
+    }
+
+    function toggleFav(id, ev) {
+      ev.stopPropagation();
+      if (favs.includes(id)) favs = favs.filter(x => x !== id);
+      else favs.push(id);
+      localStorage.setItem("ag_favs", JSON.stringify(favs));
+      renderGifts();
+    }
+
+    function renderGifts() {
+      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+      let list = GIFTS.filter(g => {
+        if (activeFilter === "free" && !g.free) return false;
+        if (activeFilter === "busy" && g.free) return false;
+        if (activeFilter === "fav" && !favs.includes(g.id)) return false;
+        if (q && !g.name.toLowerCase().includes(q) && !g.num.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      list.sort((a, b) => sortMode === "asc" ? a.dayUzs - b.dayUzs : b.dayUzs - a.dayUzs);
+
+      const grid = document.getElementById("giftsGrid");
+      if (!list.length) {
+        grid.innerHTML = `<div class="empty" style="grid-column:1/-1;">Hozircha giftlar topilmadi.</div>`;
+        return;
+      }
+
+      grid.innerHTML = list.map(g => {
+        const isFav = favs.includes(g.id);
+        return `
+          <div class="gift-card" onclick="openGift('${g.id}')">
+            <div class="gift-art" style="--art-bg:${g.bg}">
+              <div class="status-pill">
+                <span class="${g.free ? "dot-free" : "dot-busy"}"></span>
+                <span>${g.free ? "Bo'sh" : "Band"}</span>
+              </div>
+              <button class="fav-btn" onclick="toggleFav('${g.id}', event)">${isFav ? "♥" : "♡"}</button>
+              ${g.img ? `<img src="${g.img}" alt="${g.name}" />` : `<span>${g.emoji}</span>`}
+            </div>
+            <div class="gift-body">
+              <div>
+                <div class="gift-kicker">COLLECTIBLE GIFT</div>
+                <div class="gift-name">${g.name}</div>
+                <div class="gift-num">${g.num}</div>
+              </div>
+              <div class="gift-foot">
+                <div><span class="price-val">${fmtUzs(g.dayUzs).replace(" so'm", "")}</span> <span class="price-unit">so'm / kun</span></div>
+                <button class="go-btn">↗</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function openGift(id) {
+      const g = GIFTS.find(x => x.id === id);
+      if (!g) return;
+      selectedGift = g;
+      selectedDays = 1;
+      selectedPlan = "days";
+
+      document.getElementById("mTitle").textContent = `${g.name} ${g.num}`;
+      document.getElementById("mSub").textContent = g.free ? "Holati: Bo'sh • Ijaraga olish mumkin" : "Holati: Hozir band";
+
+      const opts = [
+        { days: 1, plan: "days", label: "1 kun" },
+        { days: 3, plan: "days", label: "3 kun" },
+        { days: 7, plan: "days", label: "7 kun" },
+        { days: 14, plan: "days", label: "14 kun" },
+        { days: 30, plan: "monthly", label: "30 kun (-10%)" }
+      ];
+
+      document.getElementById("durGrid").innerHTML = opts.map((o, idx) => `
+        <button class="dur-btn ${idx === 0 ? "active" : ""}" onclick="pickDur(${o.days}, '${o.plan}', this)">${o.label}</button>
+      `).join("");
+
+      updateModalPrice();
+      document.getElementById("orderModal").classList.add("open");
+    }
+
+    function pickDur(days, plan, el) {
+      selectedDays = days;
+      selectedPlan = plan;
+      document.querySelectorAll(".dur-btn").forEach(b => b.classList.remove("active"));
+      if (el) el.classList.add("active");
+      updateModalPrice();
+    }
+
+    function updateModalPrice() {
+      if (!selectedGift) return;
+      let total = selectedGift.dayUzs * selectedDays;
+      if (selectedPlan === "monthly" || selectedDays >= 30) {
+        total = total * 0.9;
+      }
+      document.getElementById("mDaysText").textContent = selectedPlan === "monthly" ? "30 kun (oylik)" : `${selectedDays} kun`;
+      document.getElementById("mPerDayText").textContent = fmtUzs(selectedGift.dayUzs);
+      document.getElementById("mTotalText").textContent = fmtUzs(total);
+    }
+
+    function hideModal() {
+      document.getElementById("orderModal").classList.remove("open");
+    }
+
+    function closeModal(e) {
+      if (e.target.id === "orderModal") hideModal();
+    }
+
+    function submitOrder() {
+      if (!selectedGift) return;
+      const payload = {
+        action: "rent_gift",
+        id: selectedGift.id,
+        name: selectedGift.name,
+        days: selectedDays,
+        plan_type: selectedPlan
+      };
+
+      localOrders.unshift({
+        name: `${selectedGift.name} ${selectedGift.num}`,
+        days: selectedDays,
+        plan: selectedPlan,
+        ts: new Date().toLocaleTimeString()
+      });
+      localStorage.setItem("ag_orders", JSON.stringify(localOrders));
+      renderOrders();
+
+      if (tg && typeof tg.sendData === "function") {
+        tg.sendData(JSON.stringify(payload));
+        tg.close();
+      } else {
+        alert("Buyurtma yuborildi (brauzer rejimi): " + JSON.stringify(payload));
+        hideModal();
+      }
+    }
+
+    function renderOrders() {
+      const box = document.getElementById("myOrdersList");
+      if (!localOrders.length) {
+        box.innerHTML = `<div class="empty">Hali buyurtma yuborilmagan.</div>`;
+        return;
+      }
+      box.innerHTML = localOrders.map(o => `
+        <div class="tier-item">
+          <div>
+            <div style="font-weight:700;font-size:13px;">🎁 ${o.name}</div>
+            <div style="font-size:11px;color:var(--muted);">${o.days} kun (${o.plan}) • ${o.ts}</div>
+          </div>
+          <div class="tier-pill">Botga yuborildi</div>
+        </div>
+      `).join("");
+    }
+
+    function switchTab(tab) {
+      ["shop", "rentals", "bonus", "profile"].forEach(t => {
+        document.getElementById("tab-" + t).style.display = t === tab ? "block" : "none";
+        document.getElementById("nav-" + t).classList.toggle("active", t === tab);
+      });
+    }
+
+    function copyRef() {
+      const txt = document.getElementById("refLinkBox").textContent;
+      navigator.clipboard?.writeText(txt);
+      if (tg) tg.showAlert("Havola nusxalandi!");
+      else alert("Havola nusxalandi!");
+    }
+
+    function shareRef() {
+      const txt = document.getElementById("refLinkBox").textContent;
+      if (tg && tg.openTelegramLink) {
+        tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(txt)}&text=${encodeURIComponent("Telegram giftlarni ijaraga oling!")}`);
+      } else {
+        copyRef();
+      }
+    }
+
+    function openHow() {
+      const msg = "1. Giftni va muddatni tanlang\n2. Botga buyurtma yuboriladi\n3. To'lov chekini yuboring va tasdiqdan so'ng TON ulanadi.";
+      if (tg) tg.showAlert(msg);
+      else alert(msg);
+    }
+
+    initUser();
+    loadGiftsFromJson();
+    renderOrders();
+    setTimeout(() => document.getElementById("splash").classList.add("hide"), 900);
   </script>
 </body>
 </html>
-
