@@ -17,9 +17,10 @@ async def gifts_for_rent():
 
 
 async def pay_tx(nft):
-    # Keyingi bosqichda to'ldiriladi
+    # Keyingi bosqichda avtomatik tranzaksiya uchun to'ldiriladi
     return None
 
 
 async def connect_tonconnect(nft, link):
     return await client().connect_tonconnect(nft, link)
+    
