@@ -1,11 +1,13 @@
 import hashlib
 import html
+import json
 import logging
 import os
 import sqlite3
 import time
+import urllib.request
 
-from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M
+from telegram import InlineKeyboardButton as B
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 
@@ -16,17 +18,29 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = int(os.environ["ADMIN_ID"])
-CARD = os.getenv("CARD_INFO", "Karta: XXXX XXXX XXXX XXXX")
+CARD = os.getenv("CARD_INFO", "Karta: 8600 0000 0000 0000")
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+DB_PATH = os.getenv("DB_PATH", "rent.db")
+
+MIN_GIFT_UZS = float(os.getenv("MIN_GIFT_UZS", "55000"))
+DISCOUNT_4PLUS_PERCENT = float(os.getenv("DISCOUNT_4PLUS_PERCENT", "10"))
+MONTHLY_DISCOUNT_PERCENT = float(os.getenv("MONTHLY_DISCOUNT_PERCENT", "10"))
+PROFIT_BUFFER_PERCENT = float(os.getenv("PROFIT_BUFFER_PERCENT", "3"))
+
 PAGE_SIZE = 5
 HOME = [B("🏠 Menyu", callback_data="home")]
+PAID_STATUSES = ("preparing", "waiting_wallet", "waiting_link", "active", "finished")
 
-db = sqlite3.connect("rent.db", timeout=15, check_same_thread=False)
+db = sqlite3.connect(DB_PATH, timeout=15, check_same_thread=False)
 db.executescript(
     """
 CREATE TABLE IF NOT EXISTS orders(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
- user_id INT, nft TEXT, name TEXT, price REAL,
- days INT, status TEXT, ends INT,
+ user_id INT, nft TEXT, name TEXT,
+ price REAL, base_price REAL DEFAULT 0,
+ days INT, plan_type TEXT DEFAULT 'days',
+ discount_pct REAL DEFAULT 0,
+ status TEXT, ends INT,
  reminded INT DEFAULT 0, created INT DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, joined INT);
@@ -48,9 +62,9 @@ def set_setting(k, v):
 
 def markup():
     try:
-        return float(get_setting("markup", os.getenv("MARKUP_PERCENT", "10")))
+        return float(get_setting("markup", os.getenv("MARKUP_PERCENT", "15")))
     except ValueError:
-        return 10.0
+        return 15.0
 
 
 def add_user(uid):
@@ -66,6 +80,127 @@ def move_status(oid, old, new):
     )
     db.commit()
     return cur.rowcount == 1
+
+
+def user_completed_rentals(uid):
+    ph = ",".join("?" * len(PAID_STATUSES))
+    row = db.execute(
+        f"SELECT COUNT(*) FROM orders WHERE user_id=? AND status IN ({ph})",
+        (uid, *PAID_STATUSES),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+# ------------------------------------------------ kurs va format
+
+_RATE = {"v": 0.0, "ts": 0.0}
+
+
+def rate():
+    """1 TON = necha so'm (10 daqiqa keshlanadi)."""
+    if _RATE["v"] and time.time() - _RATE["ts"] < 600:
+        return _RATE["v"]
+    try:
+        url = (
+            "https://api.coingecko.com/api/v3/simple/price"
+            "?ids=the-open-network&vs_currencies=uzs"
+        )
+        with urllib.request.urlopen(url, timeout=5) as r:
+            v = float(json.load(r)["the-open-network"]["uzs"])
+        _RATE.update(v=v, ts=time.time())
+        return v
+    except Exception as e:
+        logging.warning("Kurs olinmadi: %s", e)
+        return _RATE["v"] or float(os.getenv("TON_UZS", "35000"))
+
+
+def round_uzs(amount):
+    return int(round(max(0.0, float(amount)), -2))
+
+
+def uzs_fmt(amount):
+    n = round_uzs(amount)
+    return f"{n:,}".replace(",", " ") + " so'm"
+
+
+def ton(x):
+    return f"{x:.3f}".rstrip("0").rstrip(".") or "0"
+
+
+def esc(s):
+    return html.escape(str(s))
+
+
+def short(addr):
+    a = str(addr)
+    return a if len(a) <= 12 else a[:6] + "..." + a[-4:]
+
+
+# ------------------------------------------------ narx va muddat hisob-kitobi
+
+
+def calc_rental_quote(gift, days, uid, plan_type="days"):
+    """
+    Har bir gift uchun muddat / oylik obuna va 4+ ijara chegirmasini hisoblaydi.
+    Foyda zarar ko'rmasligi uchun bazaviy xavfsiz narxdan pastga tushirmaydi.
+    """
+    days = max(1, int(days))
+    m_pct = markup()
+    r = rate()
+
+    base_day_ton = float(gift.get("base_day", 0.0))
+    base_day_uzs = base_day_ton * r
+
+    # Har bir gift uchun kunlik sotuv narxi (ustama bilan + kamida MIN_GIFT_UZS/30 yoki kunlik minimum)
+    raw_sell_day_uzs = base_day_uzs * (1.0 + m_pct / 100.0)
+    per_day_uzs = max(raw_sell_day_uzs, MIN_GIFT_UZS)
+
+    if plan_type == "monthly" or days >= 30:
+        days = 30
+        plan_type = "monthly"
+        gross_uzs = per_day_uzs * days * (1.0 - MONTHLY_DISCOUNT_PERCENT / 100.0)
+    else:
+        plan_type = "days"
+        gross_uzs = per_day_uzs * days
+
+    # Bazaviy narx va foyda buferi (zarar kelmasligi uchun chegara)
+    base_total_uzs = base_day_uzs * days
+    min_safe_uzs = max(
+        base_total_uzs * (1.0 + PROFIT_BUFFER_PERCENT / 100.0),
+        MIN_GIFT_UZS if days == 1 else base_total_uzs,
+    )
+
+    gross_uzs = max(gross_uzs, min_safe_uzs)
+
+    # 4 va undan ko'p arenda olgan foydalanuvchi uchun chegirma
+    prev_rentals = user_completed_rentals(uid)
+    discount_pct = DISCOUNT_4PLUS_PERCENT if prev_rentals >= 4 else 0.0
+
+    if discount_pct > 0:
+        discounted_uzs = gross_uzs * (1.0 - discount_pct / 100.0)
+        final_uzs = round_uzs(max(discounted_uzs, min_safe_uzs))
+        if final_uzs >= round_uzs(gross_uzs):
+            discount_pct = 0.0
+            final_uzs = round_uzs(gross_uzs)
+    else:
+        final_uzs = round_uzs(gross_uzs)
+
+    return {
+        "days": days,
+        "plan_type": plan_type,
+        "per_day_uzs": round_uzs(per_day_uzs),
+        "gross_uzs": round_uzs(gross_uzs),
+        "discount_pct": discount_pct,
+        "price_uzs": float(final_uzs),
+        "base_uzs": round_uzs(base_total_uzs),
+        "prev_rentals": prev_rentals,
+    }
+
+
+def gift_durations(gift):
+    base_days = max(1, int(gift.get("days", 1)))
+    options = sorted({base_days, 1, 3, 7, 14})
+    return [d for d in options if d <= 30]
 
 
 # ------------------------------------------------ yordamchilar
@@ -113,14 +248,6 @@ def to_ton(v):
     return n / 1e9 if n >= 1e6 else n
 
 
-def ton(x):
-    return f"{x:.3f}".rstrip("0").rstrip(".") or "0"
-
-
-def esc(s):
-    return html.escape(str(s))
-
-
 def parse_gift(item):
     addr = deep_find(item, "nft_address", "address")
     if not addr:
@@ -144,24 +271,34 @@ def parse_gift(item):
     if days >= 3600:
         days = days / 86400
     days = int(days) or 1
-    per_day = round(raw_day * (1 + markup() / 100), 3)
+
+    m_pct = markup()
+    r = rate()
+    base_day_uzs = raw_day * r
+    per_day_uzs = max(base_day_uzs * (1.0 + m_pct / 100.0), MIN_GIFT_UZS)
+    price_uzs = round_uzs(max(per_day_uzs * days, MIN_GIFT_UZS))
+
     img = deep_find(item, "image", "image_url", "photo", "preview", "thumbnail")
     if not (isinstance(img, str) and img.startswith("http")):
         img = None
+
     return {
         "gid": hashlib.md5(str(addr).encode()).hexdigest()[:10],
         "addr": str(addr),
         "name": str(
             deep_find(item, "nft_name", "item_name", "name", "title") or "Gift"
         ),
-        "per_day": per_day,
-        "base_day": round(raw_day, 3),
-        "base": round(raw_day * days, 3),
+        "per_day_uzs": round_uzs(per_day_uzs),
+        "base_day": round(raw_day, 4),
+        "base_day_uzs": round_uzs(base_day_uzs),
+        "base_uzs": round_uzs(base_day_uzs * days),
         "days": days,
-        "price": round(per_day * days, 3),
+        "price_uzs": float(price_uzs),
         "img": img,
-                }
-    # ------------------------------------------------ katalog
+    }
+
+
+# ------------------------------------------------ katalog
 
 CAT = {"ts": 0.0, "items": {}, "sample": ""}
 
@@ -183,9 +320,9 @@ async def load_catalog(force=False):
     CAT["sample"] = str(raw[:1])[:3500]
     logging.info("SAMPLE: %s", CAT["sample"])
     items = {}
-    for i in raw[:60]:
+    for i in raw[:100]:
         g = parse_gift(i)
-        if g and g["price"] > 0:
+        if g and g["price_uzs"] >= MIN_GIFT_UZS:
             items[g["gid"]] = g
     CAT["items"] = items
     CAT["ts"] = time.time()
@@ -198,14 +335,14 @@ def view_list(items, v):
     if q:
         res = [g for g in res if q in g["name"].lower()]
     if v.get("max"):
-        res = [g for g in res if g["price"] <= v["max"]]
+        res = [g for g in res if g["price_uzs"] <= v["max"]]
     s = v.get("sort", "price_asc")
     if s == "price_desc":
-        res.sort(key=lambda g: -g["price"])
+        res.sort(key=lambda g: -g["price_uzs"])
     elif s == "name":
         res.sort(key=lambda g: g["name"].lower())
     else:
-        res.sort(key=lambda g: g["price"])
+        res.sort(key=lambda g: g["price_uzs"])
     return res
 
 
@@ -237,44 +374,4 @@ async def show(q, text, kb=None, photo=None):
         except Exception as e:
             logging.warning("Rasm yuborilmadi: %s", e)
     await msg.chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=kb)
-
-# ------------------------------------------------ kurs va format
-
-import json
-import urllib.request
-
-_RATE = {"v": 0.0, "ts": 0.0}
-
-
-def rate():
-    """1 TON = necha so'm (10 daqiqa keshlanadi)."""
-    if _RATE["v"] and time.time() - _RATE["ts"] < 600:
-        return _RATE["v"]
-    try:
-        url = (
-            "https://api.coingecko.com/api/v3/simple/price"
-            "?ids=the-open-network&vs_currencies=uzs"
-        )
-        with urllib.request.urlopen(url, timeout=5) as r:
-            v = float(json.load(r)["the-open-network"]["uzs"])
-        _RATE.update(v=v, ts=time.time())
-        return v
-    except Exception as e:
-        logging.warning("Kurs olinmadi: %s", e)
-        return _RATE["v"] or float(os.getenv("TON_UZS", "30000"))
-
-
-def uzs(t):
-    """TON miqdorini so'mga o'tkazadi."""
-    n = int(round(to_num(t) * rate(), -2))
-    return f"{n:,}".replace(",", " ") + " so'm"
-
-
-def money(t):
-    """Masalan: 1.5 TON (~45 000 so'm)"""
-    return f"{ton(to_num(t))} TON (~{uzs(t)})"
-
-
-def short(addr):
-    a = str(addr)
-    return a if len(a) <= 12 else a[:6] + "..." + a[-4:]
+    
