@@ -1,4 +1,3 @@
-import json
 import logging
 import time
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M, Update
@@ -37,6 +36,51 @@ def menu():
     return M(rows)
 
 
+def durations(g):
+    return [d for d in (1, 3, 7, 14, 30) if d >= min(int(g["days"]), 30)]
+
+
+def create_order(uid, g, days, plan_type="days"):
+    quote = calc_rental_quote(g, days, uid, plan_type=plan_type)
+    key = (uid, g["addr"], quote["days"], quote["plan_type"])
+    money = (quote["price_uzs"], quote["base_uzs"], quote["discount_pct"])
+    row = db.execute(
+        "SELECT id FROM orders WHERE user_id=? AND nft=? AND days=? AND plan_type=? AND status='waiting_payment'",
+        key,
+    ).fetchone()
+    if row:
+        oid = row[0]
+        db.execute("UPDATE orders SET price=?, base_price=?, discount_pct=? WHERE id=?", (*money, oid))
+    else:
+        oid = db.execute(
+            "INSERT INTO orders(user_id,nft,days,plan_type,price,base_price,discount_pct,name,status,created) "
+            "VALUES(?,?,?,?,?,?,?,?,'waiting_payment',?)",
+            (*key, *money, g["name"], int(time.time())),
+        ).lastrowid
+    db.commit()
+    return oid, quote
+
+
+def order_text(oid, g, quote):
+    plan = "🗓 Oylik obuna (30 kun)" if quote["plan_type"] == "monthly" else f"📅 {quote['days']} kun"
+    text = f"🧾 <b>Buyurtma #{oid}</b>\n\n🎁 {esc(g['name'])}\n{plan}\n"
+    if quote["discount_pct"] > 0:
+        text += f"🎉 Chegirma (4+ ijara): <b>-{quote['discount_pct']:g}%</b>\n"
+    return text + (
+        f"💰 To'lov summasi: <b>{uzs_fmt(quote['price_uzs'])}</b>\n\n"
+        f"💳 Admin kartasiga (so'mda):\n<code>{esc(CARD)}</code>\n\n"
+        "📸 To'lovdan so'ng <b>chek rasmini</b> yuboring."
+    )
+
+
+def order_kb(oid):
+    return M([[B("❌ Bekor qilish", callback_data=f"cancel:{oid}")], HOME])
+
+
+async def order_message(bot, uid, oid, g, quote):
+    await bot.send_message(uid, order_text(oid, g, quote), parse_mode="HTML", reply_markup=order_kb(oid))
+
+
 async def buy(q, c, gid, days=None, plan_type="days"):
     g = CAT["items"].get(gid)
     if not g:
@@ -45,55 +89,8 @@ async def buy(q, c, gid, days=None, plan_type="days"):
             "Katalog yangilangan. Qayta oching.",
             M([[B("🎁 Giftlar", callback_data="l:0")], HOME]),
         )
-    uid = q.from_user.id
-    chosen_days = int(days) if days else int(g["days"])
-    quote = calc_rental_quote(g, chosen_days, uid, plan_type=plan_type)
-
-    row = db.execute(
-        "SELECT id FROM orders WHERE user_id=? AND nft=? AND days=? AND plan_type=? AND status='waiting_payment'",
-        (uid, g["addr"], quote["days"], quote["plan_type"]),
-    ).fetchone()
-    if row:
-        oid = row[0]
-        db.execute(
-            "UPDATE orders SET price=?, base_price=?, discount_pct=? WHERE id=?",
-            (quote["price_uzs"], quote["base_uzs"], quote["discount_pct"], oid),
-        )
-        db.commit()
-    else:
-        cur = db.execute(
-            """
-            INSERT INTO orders(user_id,nft,name,price,base_price,days,plan_type,discount_pct,status,created)
-            VALUES(?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                uid, g["addr"], g["name"], quote["price_uzs"], quote["base_uzs"],
-                quote["days"], quote["plan_type"], quote["discount_pct"],
-                "waiting_payment", int(time.time()),
-            ),
-        )
-        db.commit()
-        oid = cur.lastrowid
-
-    plan_label = "🗓 Oylik obuna (30 kun)" if quote["plan_type"] == "monthly" else f"📅 {quote['days']} kun"
-    text = (
-        f"🧾 <b>Buyurtma #{oid}</b>\n\n"
-        f"🎁 {esc(g['name'])}\n"
-        f"{plan_label}\n"
-    )
-    if quote["discount_pct"] > 0:
-        text += (
-            f"🏷 Asl narx: <s>{uzs_fmt(quote['gross_uzs'])}</s>\n"
-            f"🎉 Chegirma (4+ ijara): <b>-{quote['discount_pct']:g}%</b>\n"
-        )
-    text += (
-        f"💰 To'lov summasi: <b>{uzs_fmt(quote['price_uzs'])}</b>\n\n"
-        f"💳 Admin kartasiga (so'mda):\n<code>{esc(CARD)}</code>\n\n"
-        "📸 To'lovdan so'ng <b>chek rasmini</b> yuboring."
-    )
-    await show(
-        q, text, M([[B("❌ Bekor qilish", callback_data=f"cancel:{oid}")], HOME])
-    )
+    oid, quote = create_order(q.from_user.id, g, days or int(g["days"]), plan_type)
+    await show(q, order_text(oid, g, quote), order_kb(oid))
 
 
 async def cancel_order(q, oid):
@@ -161,57 +158,6 @@ async def receipt(u: Update, c: ContextTypes.DEFAULT_TYPE):
     )
     move_status(oid, "waiting_payment", "paid_check")
     await u.message.reply_text("📨 Chek qabul qilindi, admin tasdiqlashini kuting.")
-
-
-async def on_webapp_data(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    """Mini App (sayt)dan yuborilgan gift tanlovini buyurtmaga aylantiradi."""
-    if not u.message or not u.message.web_app_data or not u.effective_user:
-        return
-    raw = u.message.web_app_data.data or ""
-    try:
-        payload = json.loads(raw)
-    except Exception:
-        return
-    gid = str(payload.get("gid") or "")
-    days = int(payload.get("days") or 1)
-    plan_type = "monthly" if payload.get("plan_type") == "monthly" or days >= 30 else "days"
-    g = CAT["items"].get(gid)
-    if not g:
-        return await u.message.reply_text("⚠️ Gift topilmadi yoki katalog yangilandi. Qayta tanlang.")
-
-    uid = u.effective_user.id
-    quote = calc_rental_quote(g, days, uid, plan_type=plan_type)
-    cur = db.execute(
-        """
-        INSERT INTO orders(user_id,nft,name,price,base_price,days,plan_type,discount_pct,status,created)
-        VALUES(?,?,?,?,?,?,?,?,?,?)
-        """,
-        (
-            uid, g["addr"], g["name"], quote["price_uzs"], quote["base_uzs"],
-            quote["days"], quote["plan_type"], quote["discount_pct"],
-            "waiting_payment", int(time.time()),
-        ),
-    )
-    db.commit()
-    oid = cur.lastrowid
-    plan_label = "🗓 Oylik obuna (30 kun)" if quote["plan_type"] == "monthly" else f"📅 {quote['days']} kun"
-    text = (
-        f"🧾 <b>Buyurtma #{oid}</b> (Saytdan)\n\n"
-        f"🎁 {esc(g['name'])}\n"
-        f"{plan_label}\n"
-    )
-    if quote["discount_pct"] > 0:
-        text += f"🎉 Chegirma (4+ ijara): <b>-{quote['discount_pct']:g}%</b>\n"
-    text += (
-        f"💰 To'lov summasi: <b>{uzs_fmt(quote['price_uzs'])}</b>\n\n"
-        f"💳 Admin kartasiga (so'mda):\n<code>{esc(CARD)}</code>\n\n"
-        "📸 To'lovdan so'ng <b>chek rasmini</b> yuboring."
-    )
-    await u.message.reply_text(
-        text,
-        parse_mode="HTML",
-        reply_markup=M([[B("❌ Bekor qilish", callback_data=f"cancel:{oid}")], HOME]),
-    )
 
 
 async def on_text(u: Update, c: ContextTypes.DEFAULT_TYPE):
