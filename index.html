@@ -472,7 +472,7 @@
 </head>
 <body>
 
-  <!-- Splash -->
+    <!-- Splash -->
   <div id="splash">
     <div class="splash-sub-top">GIFTING. REIMAGINED</div>
     <div class="splash-card">
@@ -486,6 +486,13 @@
     <div class="splash-brand">Arendaga<span>Gift</span></div>
     <div class="splash-hint">Giftlar siz uchun tayyorlanmoqda...</div>
   </div>
+
+  <script>
+    window.onerror = (m, s, line) => {
+      document.body.insertAdjacentHTML("afterbegin", '<p style="padding:14px;color:#ff5b5c">Xato: ' + m + ' (qator ' + line + ')</p>');
+    };
+    setTimeout(() => document.getElementById("splash").classList.add("hide"), 2500);
+  </script>
 
   <!-- Top bar -->
   <div class="topbar">
@@ -654,4 +661,178 @@
         renderOrders();
       } catch (e) {
         document.getElementById("giftsGrid").innerHTML = `<div class="empty" style="grid-column:1/-1;">⚠️ ${esc(e.message)}</div>`;
-      
+      }
+    }
+
+    function initUser() {
+      const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+      const uid = user ? user.id : 0;
+      const fullName = user ? [user.first_name, user.last_name].filter(Boolean).join(" ") : "Foydalanuvchi";
+      document.getElementById("profileName").textContent = fullName;
+      document.getElementById("profileId").textContent = `Telegram ID: ${uid || "Aniqlanmadi"}`;
+    }
+
+    function setFilter(f, el) {
+      activeFilter = f;
+      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      if (el) el.classList.add("active");
+      renderGifts();
+    }
+
+    function cycleSort() {
+      sortMode = sortMode === "asc" ? "desc" : "asc";
+      renderGifts();
+    }
+
+    function toggleFav(id, ev) {
+      ev.stopPropagation();
+      if (favs.includes(id)) favs = favs.filter(x => x !== id);
+      else favs.push(id);
+      localStorage.setItem("ag_favs", JSON.stringify(favs));
+      renderGifts();
+    }
+
+    function renderGifts() {
+      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+      let list = GIFTS.filter(g => {
+        if (activeFilter === "fav" && !favs.includes(g.id)) return false;
+        if (q && !g.name.toLowerCase().includes(q) && !g.num.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      list.sort((a, b) => sortMode === "asc" ? a.dayUzs - b.dayUzs : b.dayUzs - a.dayUzs);
+
+      const grid = document.getElementById("giftsGrid");
+      if (!list.length) {
+        grid.innerHTML = `<div class="empty" style="grid-column:1/-1;">Hozircha giftlar topilmadi.</div>`;
+        return;
+      }
+
+      grid.innerHTML = list.map(g => {
+        const isFav = favs.includes(g.id);
+        return `
+          <div class="gift-card" onclick="openGift('${g.id}')">
+            <div class="gift-art">
+              <div class="status-pill"><span class="dot-free"></span><span>Bo'sh</span></div>
+              <button class="fav-btn" onclick="toggleFav('${g.id}', event)">${isFav ? "♥" : "♡"}</button>
+              ${g.img ? `<img src="${esc(g.img)}" alt="" onerror="this.outerHTML='🎁'" />` : "🎁"}
+            </div>
+            <div class="gift-body">
+              <div>
+                <div class="gift-kicker">COLLECTIBLE GIFT</div>
+                <div class="gift-name">${esc(g.name)}</div>
+              </div>
+              <div class="gift-foot">
+                <div><span class="price-val">${fmtUzs(g.dayUzs).replace(" so'm", "")}</span> <span class="price-unit">so'm / kun</span></div>
+                <button class="go-btn">↗</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function openGift(id) {
+      const g = GIFTS.find(x => x.id === id);
+      if (!g) return;
+      selectedGift = g;
+      const days = Object.keys(g.quotes).map(Number);
+      selectedDays = days[0];
+
+      document.getElementById("mTitle").textContent = g.name;
+      document.getElementById("mSub").textContent = "Holati: Bo'sh • Ijaraga olish mumkin";
+      document.getElementById("durGrid").innerHTML = days.map((d, i) => `
+        <button class="dur-btn ${i === 0 ? "active" : ""}" onclick="pickDur(${d}, this)">${d} kun</button>
+      `).join("");
+
+      updateModalPrice();
+      document.getElementById("orderModal").classList.add("open");
+    }
+
+    function pickDur(days, el) {
+      selectedDays = days;
+      document.querySelectorAll(".dur-btn").forEach(b => b.classList.remove("active"));
+      el.classList.add("active");
+      updateModalPrice();
+    }
+
+    function updateModalPrice() {
+      document.getElementById("mDaysText").textContent = selectedDays === 30 ? "30 kun (oylik)" : `${selectedDays} kun`;
+      document.getElementById("mPerDayText").textContent = fmtUzs(selectedGift.dayUzs);
+      document.getElementById("mTotalText").textContent = fmtUzs(selectedGift.quotes[selectedDays]);
+    }
+
+    function hideModal() {
+      document.getElementById("orderModal").classList.remove("open");
+    }
+
+    function closeModal(e) {
+      if (e.target.id === "orderModal") hideModal();
+    }
+
+    async function submitOrder() {
+      const btn = document.getElementById("mSubmitBtn");
+      btn.disabled = true;
+      try {
+        await api("api/order", { id: selectedGift.id, days: selectedDays });
+        tg.close();
+      } catch (e) {
+        tg.showAlert(e.message);
+        btn.disabled = false;
+      }
+    }
+
+    function renderOrders() {
+      const box = document.getElementById("myOrdersList");
+      if (!orders.length) {
+        box.innerHTML = `<div class="empty">Hali buyurtma yo'q.</div>`;
+        return;
+      }
+      box.innerHTML = orders.map(o => `
+        <div class="tier-item">
+          <div>
+            <div style="font-weight:700;font-size:13px;">🎁 ${esc(o.name)}</div>
+            <div style="font-size:11px;color:var(--muted);">#${o.id} • ${o.days} kun • ${fmtUzs(o.price)}${o.ends ? " • " + new Date(o.ends * 1000).toLocaleString("ru-RU") + " gacha" : ""}</div>
+          </div>
+          <div class="tier-pill">${esc(o.status)}</div>
+        </div>
+      `).join("");
+    }
+
+    function switchTab(tab) {
+      ["shop", "rentals", "bonus", "profile"].forEach(t => {
+        document.getElementById("tab-" + t).style.display = t === tab ? "block" : "none";
+        document.getElementById("nav-" + t).classList.toggle("active", t === tab);
+      });
+    }
+
+    function copyRef() {
+      const txt = document.getElementById("refLinkBox").textContent;
+      navigator.clipboard?.writeText(txt);
+      if (tg) tg.showAlert("Havola nusxalandi!");
+      else alert("Havola nusxalandi!");
+    }
+
+    function shareRef() {
+      const txt = document.getElementById("refLinkBox").textContent;
+      if (tg && tg.openTelegramLink) {
+        tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(txt)}&text=${encodeURIComponent("Telegram giftlarni ijaraga oling!")}`);
+      } else {
+        copyRef();
+      }
+    }
+
+    function openHow() {
+      const msg = "1. Giftni va muddatni tanlang\n2. Botga buyurtma yuboriladi\n3. To'lov chekini yuboring va tasdiqdan so'ng TON ulanadi.";
+      if (tg) tg.showAlert(msg);
+      else alert(msg);
+    }
+
+    initUser();
+    loadData();
+    setTimeout(() => document.getElementById("splash").classList.add("hide"), 900);
+  </script>
+</body>
+</html>
+
+
+  
