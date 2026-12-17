@@ -7,10 +7,11 @@ from telegram.ext import (
 )
 from admin import admin_cb, admin_cmd, markup_cmd
 from catalog import filter_menu, show_bot_list, show_gift, show_list, sort_menu, SORTS, view
-from core import ADMIN_ID, BOT_TOKEN, HOME, add_user, show
+from core import ADMIN_ID, BOT_TOKEN, HOME, add_user, db, show
 from flow import (
-    buy, cancel_order, checker, menu, on_text, on_webapp_data, receipt, show_my, sig,
+    buy, cancel_order, checker, menu, on_text, receipt, show_my, sig,
 )
+from web import start_web
 
 WELCOME = (
     "🎁 <b>Arenda Gift</b>\n\n"
@@ -40,7 +41,12 @@ TERMS = (
 
 async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if u.message and u.effective_user:
-        add_user(u.effective_user.id)
+        uid = u.effective_user.id
+        new = not db.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone()
+        ref = c.args[0][4:] if c.args and c.args[0].startswith("ref_") else ""
+        if new and ref.isdigit() and int(ref) != uid:
+            db.execute("INSERT OR IGNORE INTO refs(user_id,ref) VALUES(?,?)", (uid, int(ref)))
+        add_user(uid)
         await u.message.reply_text(
             WELCOME, parse_mode=ParseMode.HTML, reply_markup=menu()
         )
@@ -117,14 +123,13 @@ async def on_error(u, c: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
-    app = Application.builder().token(BOT_TOKEN).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(start_web).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("id", my_id))
     app.add_handler(CommandHandler("admin", admin_cmd))
     app.add_handler(CommandHandler("markup", markup_cmd))
     app.add_handler(CommandHandler("sig", sig))
     app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, on_webapp_data))
     app.add_handler(MessageHandler(filters.PHOTO, receipt))
     app.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, on_text)
@@ -137,4 +142,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
     
