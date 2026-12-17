@@ -329,7 +329,7 @@ async def load_catalog(force=False):
     logging.info("SAMPLE: %s", CAT["sample"])
 
     items = {}
-    for i in raw[:100]:
+    for i in raw[300]:
         g = parse_gift(i)
         if g and g["price_uzs"] > 0:
             items[g["gid"]] = g
