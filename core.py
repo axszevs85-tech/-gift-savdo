@@ -22,7 +22,6 @@ CARD = os.getenv("CARD_INFO", "Karta: 8600 0000 0000 0000")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 DB_PATH = os.getenv("DB_PATH", "rent.db")
 
-MIN_GIFT_UZS = float(os.getenv("MIN_GIFT_UZS", "55000"))
 DISCOUNT_4PLUS_PERCENT = float(os.getenv("DISCOUNT_4PLUS_PERCENT", "10"))
 MONTHLY_DISCOUNT_PERCENT = float(os.getenv("MONTHLY_DISCOUNT_PERCENT", "10"))
 PROFIT_BUFFER_PERCENT = float(os.getenv("PROFIT_BUFFER_PERCENT", "3"))
@@ -141,8 +140,9 @@ def short(addr):
 
 def calc_rental_quote(gift, days, uid, plan_type="days"):
     """
-    Har bir gift uchun muddat / oylik obuna va 4+ ijara chegirmasini hisoblaydi.
-    Foyda zarar ko'rmasligi uchun bazaviy xavfsiz narxdan pastga tushirmaydi.
+    Marketapp belgilagan bazaviy narx asosida ustama, muddat / oylik obuna
+    va 4+ ijara chegirmasini hisoblaydi. Zarar kelmasligi uchun bazaviy
+    xavfsiz narxdan pastga tushirmaydi.
     """
     days = max(1, int(days))
     m_pct = markup()
@@ -150,10 +150,7 @@ def calc_rental_quote(gift, days, uid, plan_type="days"):
 
     base_day_ton = float(gift.get("base_day", 0.0))
     base_day_uzs = base_day_ton * r
-
-    # Har bir gift uchun kunlik sotuv narxi (ustama bilan + kamida MIN_GIFT_UZS/30 yoki kunlik minimum)
-    raw_sell_day_uzs = base_day_uzs * (1.0 + m_pct / 100.0)
-    per_day_uzs = max(raw_sell_day_uzs, MIN_GIFT_UZS)
+    per_day_uzs = base_day_uzs * (1.0 + m_pct / 100.0)
 
     if plan_type == "monthly" or days >= 30:
         days = 30
@@ -163,13 +160,8 @@ def calc_rental_quote(gift, days, uid, plan_type="days"):
         plan_type = "days"
         gross_uzs = per_day_uzs * days
 
-    # Bazaviy narx va foyda buferi (zarar kelmasligi uchun chegara)
     base_total_uzs = base_day_uzs * days
-    min_safe_uzs = max(
-        base_total_uzs * (1.0 + PROFIT_BUFFER_PERCENT / 100.0),
-        MIN_GIFT_UZS if days == 1 else base_total_uzs,
-    )
-
+    min_safe_uzs = base_total_uzs * (1.0 + PROFIT_BUFFER_PERCENT / 100.0)
     gross_uzs = max(gross_uzs, min_safe_uzs)
 
     # 4 va undan ko'p arenda olgan foydalanuvchi uchun chegirma
@@ -254,7 +246,14 @@ def parse_gift(item):
         return None
     raw_day = to_ton(
         deep_find(
-            item, "price_per_day", "daily_price", "price_day", "rent_price_per_day"
+            item,
+            "price_per_day",
+            "daily_price",
+            "price_day",
+            "rent_price_per_day",
+            "rent_price",
+            "day_price",
+            "price",
         )
     )
     days = to_num(
@@ -275,8 +274,8 @@ def parse_gift(item):
     m_pct = markup()
     r = rate()
     base_day_uzs = raw_day * r
-    per_day_uzs = max(base_day_uzs * (1.0 + m_pct / 100.0), MIN_GIFT_UZS)
-    price_uzs = round_uzs(max(per_day_uzs * days, MIN_GIFT_UZS))
+    per_day_uzs = base_day_uzs * (1.0 + m_pct / 100.0)
+    price_uzs = round_uzs(per_day_uzs * days)
 
     img = deep_find(item, "image", "image_url", "photo", "preview", "thumbnail")
     if not (isinstance(img, str) and img.startswith("http")):
@@ -319,11 +318,13 @@ async def load_catalog(force=False):
     raw = _raw_items(await ma.gifts_for_rent())
     CAT["sample"] = str(raw[:1])[:3500]
     logging.info("SAMPLE: %s", CAT["sample"])
+
     items = {}
     for i in raw[:100]:
         g = parse_gift(i)
-        if g and g["price_uzs"] >= MIN_GIFT_UZS:
+        if g and g["price_uzs"] > 0:
             items[g["gid"]] = g
+
     CAT["items"] = items
     CAT["ts"] = time.time()
     return items
@@ -374,4 +375,3 @@ async def show(q, text, kb=None, photo=None):
         except Exception as e:
             logging.warning("Rasm yuborilmadi: %s", e)
     await msg.chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=kb)
-    
