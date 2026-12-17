@@ -3,10 +3,9 @@ from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M
 from telegram.constants import ParseMode
 import marketapp as ma
 from core import (
-    ADMIN_ID, CAT, HOME, db, esc, markup, move_status, set_setting, show, ton,
+    ADMIN_ID, CAT, HOME, PAID_STATUSES,
+    db, esc, markup, move_status, set_setting, show, uzs_fmt,
 )
-
-PAID = ("preparing", "waiting_wallet", "waiting_link", "active", "finished")
 
 
 def panel_kb():
@@ -46,7 +45,8 @@ async def markup_cmd(u, c):
 async def approve(oid, c):
     if not move_status(oid, "paid_check", "preparing"):
         return await c.bot.send_message(ADMIN_ID, f"#{oid} allaqachon ko'rib chiqilgan.")
-    nft = db.execute("SELECT nft FROM orders WHERE id=?", (oid,)).fetchone()[0]
+    row = db.execute("SELECT nft, user_id, name FROM orders WHERE id=?", (oid,)).fetchone()
+    nft, uid, name = row[0], row[1], row[2]
     try:
         tx = await ma.pay_tx(nft)
     except Exception as e:
@@ -60,6 +60,15 @@ async def approve(oid, c):
         f"#{oid} uchun:\n{body}",
         reply_markup=M([[B("💎 Hamyonda to'ladim", callback_data=f"paid:{oid}")]]),
     )
+    try:
+        await c.bot.send_message(
+            uid,
+            f"✅ <b>#{oid} ({esc(name)}) uchun to'lovingiz qabul qilindi!</b>\n"
+            "Tayyorlov jarayoni boshlandi, tez orada ulanish havolasi yuboriladi.",
+            parse_mode=ParseMode.HTML,
+        )
+    except Exception as e:
+        logging.warning("Foydalanuvchiga xabar bormadi: %s", e)
 
 
 async def reject(oid, c):
@@ -89,26 +98,41 @@ async def admin_cb(q, c, d):
     elif d == "a:stats":
         users = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         total = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
-        ph = ",".join("?" * len(PAID))
-        n, s = db.execute(
-            f"SELECT COUNT(*), COALESCE(SUM(price),0) FROM orders WHERE status IN ({ph})",
-            PAID,
+        ph = ",".join("?" * len(PAID_STATUSES))
+        n, s, b = db.execute(
+            f"SELECT COUNT(*), COALESCE(SUM(price),0), COALESCE(SUM(base_price),0) FROM orders WHERE status IN ({ph})",
+            PAID_STATUSES,
         ).fetchone()
         act = db.execute("SELECT COUNT(*) FROM orders WHERE status='active'").fetchone()[0]
+        monthly_n = db.execute(
+            f"SELECT COUNT(*) FROM orders WHERE status IN ({ph}) AND plan_type='monthly'",
+            PAID_STATUSES,
+        ).fetchone()[0]
+        disc_n = db.execute(
+            f"SELECT COUNT(*) FROM orders WHERE status IN ({ph}) AND discount_pct > 0",
+            PAID_STATUSES,
+        ).fetchone()[0]
+        net_profit = max(0.0, float(s) - float(b))
         await show(
             q,
             "📊 <b>Statistika</b>\n\n"
             f"👥 Foydalanuvchilar: <b>{users}</b>\n"
             f"🧾 Buyurtmalar: <b>{total}</b>\n"
-            f"💰 To'langanlar: <b>{n}</b> ta · <b>{ton(s)} TON</b>\n"
-            f"✅ Faol ijaralar: <b>{act}</b>",
+            f"💰 To'langanlar: <b>{n}</b> ta · <b>{uzs_fmt(s)}</b>\n"
+            f"📈 Taxminiy foyda: <b>{uzs_fmt(net_profit)}</b>\n"
+            f"✅ Faol ijaralar: <b>{act}</b>\n"
+            f"🗓 Oylik obunalar: <b>{monthly_n}</b> ta\n"
+            f"🎉 4+ chegirmali: <b>{disc_n}</b> ta",
             M([[B("⬅️ Panel", callback_data="a:panel")]]),
         )
     elif d == "a:orders":
         rows = db.execute(
-            "SELECT id,name,price,status FROM orders ORDER BY id DESC LIMIT 10"
+            "SELECT id,name,price,status,plan_type FROM orders ORDER BY id DESC LIMIT 10"
         ).fetchall()
-        lines = [f"<b>#{i}</b> {esc(n)} · {ton(p)} TON · {s}" for i, n, p, s in rows]
+        lines = [
+            f"<b>#{i}</b> {esc(n)} · {uzs_fmt(p)} · {'Oylik' if pt=='monthly' else 'Kunlik'} · {s}"
+            for i, n, p, s, pt in rows
+        ]
         await show(
             q,
             "🧾 <b>Oxirgi buyurtmalar</b>\n\n" + ("\n".join(lines) or "Hozircha yo'q."),
@@ -126,3 +150,4 @@ async def admin_cb(q, c, d):
         await reject(int(d[3:]), c)
     elif d.startswith("paid:"):
         await wallet_paid(int(d[5:]), c)
+        
