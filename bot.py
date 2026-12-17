@@ -6,21 +6,21 @@ from telegram.ext import (
     ContextTypes, MessageHandler, filters,
 )
 from admin import admin_cb, admin_cmd, markup_cmd
-from catalog import filter_menu, show_gift, show_list, sort_menu, SORTS, view
+from catalog import filter_menu, show_bot_list, show_gift, show_list, sort_menu, SORTS, view
 from core import ADMIN_ID, BOT_TOKEN, HOME, add_user, show
 from flow import (
-    buy, cancel_order, checker, menu, on_text, receipt, show_my, sig,
+    buy, cancel_order, checker, menu, on_text, on_webapp_data, receipt, show_my, sig,
 )
 
 WELCOME = (
     "🎁 <b>Arenda Gift</b>\n\n"
-    "Telegram giftlarini profilingizda ko'rsatish uchun ijaraga oling.\n\n"
-    "⚡ Tez   🔒 Xavfsiz   💎 TON"
+    "Telegram giftlarini sayt (Mini App) orqali tanlang, muddat yoki oylik obuna oling va profilingizda ko'rsating.\n\n"
+    "⚡ Tez   🔒 Xavfsiz   💵 So'mda   🎉 4+ ijaraga chegirma"
 )
 HOW = (
     "❓ <b>Qanday ishlaydi?</b>\n\n"
-    "1️⃣ Giftni tanlang\n"
-    "2️⃣ To'lov qilib, chek rasmini yuboring\n"
+    "1️⃣ Sayt (Mini App) yoki katalogdan giftni va muddat/oylik obunani tanlang\n"
+    "2️⃣ Admin kartasiga so'mda to'lov qilib, chek rasmini yuboring\n"
     "3️⃣ Admin to'lovni tasdiqlaydi\n"
     "4️⃣ fragment.com «Connect TON» havolasini yuborasiz\n"
     "5️⃣ Gift profilingizda ko'rinadi\n"
@@ -31,6 +31,7 @@ TERMS = (
     "📄 <b>Shartlar</b>\n\n"
     "• Ijara faqat profilda ko'rsatish uchun.\n"
     "• NFT xizmat hamyonida qoladi.\n"
+    "• 4 va undan ko'p ijarada chegirma amal qiladi.\n"
     "• Tasdiqlangan to'lov qaytarilmaydi.\n"
     "• Bot parol yoki seed phrase so'ramaydi.\n"
     "• Muddat tugagach ulanish uziladi."
@@ -71,12 +72,18 @@ async def buttons(u: Update, c: ContextTypes.DEFAULT_TYPE):
             return
         elif d == "refresh":
             await show_list(q, c, 0, force=True)
+        elif d.startswith("l:bot:"):
+            await show_bot_list(q, c, int(d[6:]))
         elif d.startswith("l:"):
             await show_list(q, c, int(d[2:]))
         elif d.startswith("g:"):
             await show_gift(q, c, d[2:])
         elif d.startswith("b:"):
-            await buy(q, c, d[2:])
+            parts = d[2:].split(":")
+            gid = parts[0]
+            days = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+            plan_type = parts[2] if len(parts) > 2 else "days"
+            await buy(q, c, gid, days=days, plan_type=plan_type)
         elif d.startswith("cancel:"):
             await cancel_order(q, int(d[7:]))
         elif d == "srch":
@@ -84,21 +91,21 @@ async def buttons(u: Update, c: ContextTypes.DEFAULT_TYPE):
             await show(
                 q,
                 "🔍 Gift nomini yozing:",
-                M([[B("❌ Bekor", callback_data="l:0")]]),
+                M([[B("❌ Bekor", callback_data="l:bot:0")]]),
             )
         elif d == "fm":
             await filter_menu(q)
         elif d.startswith("f:"):
             view(c)["max"] = float(d[2:]) or None
-            await show_list(q, c, 0)
+            await show_bot_list(q, c, 0)
         elif d == "sm":
             await sort_menu(q)
         elif d.startswith("s:") and d[2:] in SORTS:
             view(c)["sort"] = d[2:]
-            await show_list(q, c, 0)
+            await show_bot_list(q, c, 0)
         elif d == "rs":
             c.user_data["v"] = {"sort": "price_asc", "max": None, "q": None}
-            await show_list(q, c, 0)
+            await show_bot_list(q, c, 0)
         elif is_admin and d.startswith(("a:", "ok:", "no:", "paid:")):
             await admin_cb(q, c, d)
     except ValueError:
@@ -117,6 +124,7 @@ def main():
     app.add_handler(CommandHandler("markup", markup_cmd))
     app.add_handler(CommandHandler("sig", sig))
     app.add_handler(CallbackQueryHandler(buttons))
+    app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, on_webapp_data))
     app.add_handler(MessageHandler(filters.PHOTO, receipt))
     app.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, on_text)
@@ -129,3 +137,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
