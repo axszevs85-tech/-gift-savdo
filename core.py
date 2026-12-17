@@ -21,6 +21,7 @@ ADMIN_ID = int(os.environ["ADMIN_ID"])
 CARD = os.getenv("CARD_INFO", "Karta: 8600 0000 0000 0000")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 DB_PATH = os.getenv("DB_PATH", "rent.db")
+CATALOG_JSON_PATH = os.getenv("CATALOG_JSON_PATH", "catalog.json")
 
 DISCOUNT_4PLUS_PERCENT = float(os.getenv("DISCOUNT_4PLUS_PERCENT", "10"))
 MONTHLY_DISCOUNT_PERCENT = float(os.getenv("MONTHLY_DISCOUNT_PERCENT", "10"))
@@ -297,7 +298,7 @@ def parse_gift(item):
     }
 
 
-# ------------------------------------------------ katalog
+# ------------------------------------------------ katalog (O'ZGARTIRILGAN BO'LIM)
 
 CAT = {"ts": 0.0, "items": {}, "sample": ""}
 
@@ -309,6 +310,31 @@ def _raw_items(data):
     if isinstance(d, dict):
         d = list(d.values())
     return [i for i in (d or []) if isinstance(i, dict)]
+
+
+def export_catalog_json(items):
+    """Mini App uchun tayyor narxli (ustama qo'shilgan, foyda foizi yashirin) JSON yaratadi."""
+    public_items = []
+    for g in items.values():
+        public_items.append({
+            "id": g["gid"],
+            "name": g["name"],
+            "num": "#" + g["gid"][:5],
+            "dayUzs": g["per_day_uzs"],
+            "free": True,
+            "img": g.get("img"),
+            "emoji": "🎁",
+        })
+    payload = {
+        "updated_at": int(time.time()),
+        "currency": "UZS",
+        "items": public_items,
+    }
+    try:
+        with open(CATALOG_JSON_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        logging.warning("catalog.json yozilmadi: %s", e)
 
 
 async def load_catalog(force=False):
@@ -327,6 +353,7 @@ async def load_catalog(force=False):
 
     CAT["items"] = items
     CAT["ts"] = time.time()
+    export_catalog_json(items)
     return items
 
 
@@ -375,3 +402,4 @@ async def show(q, text, kb=None, photo=None):
         except Exception as e:
             logging.warning("Rasm yuborilmadi: %s", e)
     await msg.chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+    
