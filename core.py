@@ -3,6 +3,7 @@ import html
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 import urllib.request
@@ -21,7 +22,8 @@ ADMIN_ID = int(os.environ["ADMIN_ID"])
 CARD = os.getenv("CARD_INFO", "Karta: 8600 0000 0000 0000")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 DB_PATH = os.getenv("DB_PATH", "rent.db")
-CATALOG_JSON_PATH = os.getenv("CATALOG_JSON_PATH", "catalog.json")
+if WEBAPP_URL and not WEBAPP_URL.startswith("http"):
+    WEBAPP_URL = "https://" + WEBAPP_URL
 
 DISCOUNT_4PLUS_PERCENT = float(os.getenv("DISCOUNT_4PLUS_PERCENT", "10"))
 MONTHLY_DISCOUNT_PERCENT = float(os.getenv("MONTHLY_DISCOUNT_PERCENT", "10"))
@@ -44,6 +46,7 @@ CREATE TABLE IF NOT EXISTS orders(
  reminded INT DEFAULT 0, created INT DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, joined INT);
+CREATE TABLE IF NOT EXISTS refs(user_id INTEGER PRIMARY KEY, ref INT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 """
 )
@@ -281,6 +284,11 @@ def parse_gift(item):
     img = deep_find(item, "image", "image_url", "photo", "preview", "thumbnail")
     if not (isinstance(img, str) and img.startswith("http")):
         img = None
+    name = str(deep_find(item, "nft_name", "item_name", "name", "title") or "Gift")
+    m = re.match(r"(.+?)\s*#(\d+)", name)
+    if not img and m:
+        slug = re.sub(r"[^a-z0-9]", "", m.group(1).lower())
+        img = f"https://nft.fragment.com/gift/{slug}-{m.group(2)}.medium.jpg"
 
     return {
         "gid": hashlib.md5(str(addr).encode()).hexdigest()[:10],
@@ -312,31 +320,6 @@ def _raw_items(data):
     return [i for i in (d or []) if isinstance(i, dict)]
 
 
-def export_catalog_json(items):
-    """Mini App uchun tayyor narxli (ustama qo'shilgan, foyda foizi yashirin) JSON yaratadi."""
-    public_items = []
-    for g in items.values():
-        public_items.append({
-            "id": g["gid"],
-            "name": g["name"],
-            "num": "#" + g["gid"][:5],
-            "dayUzs": g["per_day_uzs"],
-            "free": True,
-            "img": g.get("img"),
-            "emoji": "🎁",
-        })
-    payload = {
-        "updated_at": int(time.time()),
-        "currency": "UZS",
-        "items": public_items,
-    }
-    try:
-        with open(CATALOG_JSON_PATH, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        logging.warning("catalog.json yozilmadi: %s", e)
-
-
 async def load_catalog(force=False):
     fresh = time.time() - CAT["ts"] < 300
     if CAT["items"] and fresh and not force:
@@ -353,7 +336,6 @@ async def load_catalog(force=False):
 
     CAT["items"] = items
     CAT["ts"] = time.time()
-    export_catalog_json(items)
     return items
 
 
