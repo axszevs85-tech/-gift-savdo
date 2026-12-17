@@ -496,11 +496,6 @@
         <div class="brand-sub">profilingizga yarashadi</div>
       </div>
     </div>
-    <div class="bal-pill" onclick="switchTab('bonus')">
-      <span>👛</span>
-      <span id="topBalance">0 so'm</span>
-      <span class="bal-plus">+</span>
-    </div>
   </div>
 
   <!-- Tab: Do'kon -->
@@ -524,8 +519,6 @@
 
     <div class="chips">
       <button class="chip active" data-filter="all" onclick="setFilter('all', this)">Barchasi</button>
-      <button class="chip" data-filter="free" onclick="setFilter('free', this)">Bo'sh</button>
-      <button class="chip" data-filter="busy" onclick="setFilter('busy', this)">Band</button>
       <button class="chip" data-filter="fav" onclick="setFilter('fav', this)">Yoqtirganlar</button>
     </div>
 
@@ -536,7 +529,7 @@
   <div id="tab-rentals" class="container" style="display:none;">
     <div class="section-card">
       <h3 class="section-title">Ijaralarim</h3>
-      <p class="section-sub">Sayt orqali tanlangan so'nggi buyurtmalar ro'yxati</p>
+      <p class="section-sub">So'nggi buyurtmalaringiz</p>
       <div id="myOrdersList"></div>
     </div>
   </div>
@@ -545,8 +538,8 @@
   <div id="tab-bonus" class="container" style="display:none;">
     <div class="section-card">
       <h3 class="section-title">Bonuslar</h3>
-      <p class="section-sub">Do'stlarni taklif qiling va bonus oling</p>
-      <div id="refLinkBox" class="ref-box">https://t.me/ArendagaGiftBot?start=ref_0</div>
+      <p class="section-sub">Do'stlaringizni taklif qiling</p>
+      <div id="refLinkBox" class="ref-box">Yuklanmoqda...</div>
       <div class="btn-row">
         <button class="btn-primary" onclick="copyRef()">📋 Havolani nusxalash</button>
         <button class="btn-secondary" onclick="shareRef()">🔗 Ulashish</button>
@@ -554,47 +547,9 @@
     </div>
 
     <div class="section-card">
-      <div class="stats-3">
-        <div class="stat-box">
-          <div class="lbl">Taklif qilingan</div>
-          <div class="num" id="refCount">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="lbl">Faol do'stlar</div>
-          <div class="num" id="activeFriends">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="lbl">Ishlangan bonus</div>
-          <div class="num" id="earnedBonus">0 so'm</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="section-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h4 style="margin:0;font-size:15px;">Bosqich mukofotlari</h4>
-        <span style="font-size:12px;color:var(--muted);">Yana 5 ta faol do'st</span>
-      </div>
-      <div class="tier-item">
-        <div>
-          <div style="font-weight:700;font-size:13px;">👥 5 ta faol do'st · 10% chegirma</div>
-          <div style="font-size:11px;color:var(--muted);">1 martalik promokod (30 kun amal qiladi)</div>
-        </div>
-        <div class="tier-pill">🔒 5 ta qoldi</div>
-      </div>
-      <div class="tier-item">
-        <div>
-          <div style="font-weight:700;font-size:13px;">👥 10 ta faol do'st · 20% chegirma</div>
-          <div style="font-size:11px;color:var(--muted);">1 martalik promokod (30 kun amal qiladi)</div>
-        </div>
-        <div class="tier-pill">🔒 10 ta qoldi</div>
-      </div>
-      <div class="tier-item">
-        <div>
-          <div style="font-weight:700;font-size:13px;">👥 15 ta faol do'st · 30% chegirma</div>
-          <div style="font-size:11px;color:var(--muted);">1 martalik promokod (30 kun amal qiladi)</div>
-        </div>
-        <div class="tier-pill">🔒 15 ta qoldi</div>
+      <div class="stats-3" style="grid-template-columns:1fr 1fr">
+        <div class="stat-box"><div class="lbl">Taklif qilingan</div><div class="num" id="refCount">—</div></div>
+        <div class="stat-box"><div class="lbl">Ijara olgan do'stlar</div><div class="num" id="activeFriends">—</div></div>
       </div>
     </div>
   </div>
@@ -666,243 +621,37 @@
     let activeFilter = "all";
     let sortMode = "asc";
     let favs = JSON.parse(localStorage.getItem("ag_favs") || "[]");
-    let localOrders = JSON.parse(localStorage.getItem("ag_orders") || "[]");
+    let orders = [];
     let selectedGift = null;
     let selectedDays = 1;
-    let selectedPlan = "days";
 
     const fmtUzs = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
 
-    async function loadGiftsFromJson() {
+    const esc = (s) => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+
+    async function api(path, data) {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg ? tg.initData : "", ...data })
+      });
+      if (res.status === 401) throw new Error("Saytni bot ichidan oching");
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || "Xato");
+      return out;
+    }
+
+    async function loadData() {
       try {
-        const res = await fetch("catalog.json?t=" + Date.now(), { cache: "no-store" });
-        if (!res.ok) throw new Error("catalog.json topilmadi");
-        const data = await res.json();
-        GIFTS = (data.items || []).map(item => ({
-          id: item.id,
-          name: item.name,
-          num: item.num || "",
-          dayUzs: Number(item.dayUzs || 0),
-          free: item.free !== false,
-          img: item.img || null,
-          emoji: item.emoji || "🎁",
-          bg: item.bg || "linear-gradient(145deg, #273b52, #182536)"
-        }));
+        const d = await api("api/data");
+        GIFTS = d.items.map(g => ({ ...g, num: "" }));
+        orders = d.orders;
+        document.getElementById("refCount").textContent = d.invited;
+        document.getElementById("activeFriends").textContent = d.active;
+        const uid = tg.initDataUnsafe.user.id;
+        document.getElementById("refLinkBox").textContent = `https://t.me/${d.bot}?start=ref_${uid}`;
+        renderGifts();
+        renderOrders();
       } catch (e) {
-        console.warn("Katalog yuklanmadi:", e);
-        GIFTS = [];
-      }
-      renderGifts();
-    }
-
-    function initUser() {
-      const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-      const uid = user ? user.id : 0;
-      const fullName = user ? [user.first_name, user.last_name].filter(Boolean).join(" ") : "Foydalanuvchi";
-      const botUsername = "ArendagaGiftBot";
-      document.getElementById("refLinkBox").textContent = `https://t.me/${botUsername}?start=ref_${uid}`;
-      document.getElementById("profileName").textContent = fullName;
-      document.getElementById("profileId").textContent = `Telegram ID: ${uid || "Aniqlanmadi"}`;
-    }
-
-    function setFilter(f, el) {
-      activeFilter = f;
-      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
-      if (el) el.classList.add("active");
-      renderGifts();
-    }
-
-    function cycleSort() {
-      sortMode = sortMode === "asc" ? "desc" : "asc";
-      renderGifts();
-    }
-
-    function toggleFav(id, ev) {
-      ev.stopPropagation();
-      if (favs.includes(id)) favs = favs.filter(x => x !== id);
-      else favs.push(id);
-      localStorage.setItem("ag_favs", JSON.stringify(favs));
-      renderGifts();
-    }
-
-    function renderGifts() {
-      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
-      let list = GIFTS.filter(g => {
-        if (activeFilter === "free" && !g.free) return false;
-        if (activeFilter === "busy" && g.free) return false;
-        if (activeFilter === "fav" && !favs.includes(g.id)) return false;
-        if (q && !g.name.toLowerCase().includes(q) && !g.num.toLowerCase().includes(q)) return false;
-        return true;
-      });
-      list.sort((a, b) => sortMode === "asc" ? a.dayUzs - b.dayUzs : b.dayUzs - a.dayUzs);
-
-      const grid = document.getElementById("giftsGrid");
-      if (!list.length) {
-        grid.innerHTML = `<div class="empty" style="grid-column:1/-1;">Hozircha giftlar topilmadi.</div>`;
-        return;
-      }
-
-      grid.innerHTML = list.map(g => {
-        const isFav = favs.includes(g.id);
-        return `
-          <div class="gift-card" onclick="openGift('${g.id}')">
-            <div class="gift-art" style="--art-bg:${g.bg}">
-              <div class="status-pill">
-                <span class="${g.free ? "dot-free" : "dot-busy"}"></span>
-                <span>${g.free ? "Bo'sh" : "Band"}</span>
-              </div>
-              <button class="fav-btn" onclick="toggleFav('${g.id}', event)">${isFav ? "♥" : "♡"}</button>
-              ${g.img ? `<img src="${g.img}" alt="${g.name}" />` : `<span>${g.emoji}</span>`}
-            </div>
-            <div class="gift-body">
-              <div>
-                <div class="gift-kicker">COLLECTIBLE GIFT</div>
-                <div class="gift-name">${g.name}</div>
-                <div class="gift-num">${g.num}</div>
-              </div>
-              <div class="gift-foot">
-                <div><span class="price-val">${fmtUzs(g.dayUzs).replace(" so'm", "")}</span> <span class="price-unit">so'm / kun</span></div>
-                <button class="go-btn">↗</button>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    function openGift(id) {
-      const g = GIFTS.find(x => x.id === id);
-      if (!g) return;
-      selectedGift = g;
-      selectedDays = 1;
-      selectedPlan = "days";
-
-      document.getElementById("mTitle").textContent = `${g.name} ${g.num}`;
-      document.getElementById("mSub").textContent = g.free ? "Holati: Bo'sh • Ijaraga olish mumkin" : "Holati: Hozir band";
-
-      const opts = [
-        { days: 1, plan: "days", label: "1 kun" },
-        { days: 3, plan: "days", label: "3 kun" },
-        { days: 7, plan: "days", label: "7 kun" },
-        { days: 14, plan: "days", label: "14 kun" },
-        { days: 30, plan: "monthly", label: "30 kun (-10%)" }
-      ];
-
-      document.getElementById("durGrid").innerHTML = opts.map((o, idx) => `
-        <button class="dur-btn ${idx === 0 ? "active" : ""}" onclick="pickDur(${o.days}, '${o.plan}', this)">${o.label}</button>
-      `).join("");
-
-      updateModalPrice();
-      document.getElementById("orderModal").classList.add("open");
-    }
-
-    function pickDur(days, plan, el) {
-      selectedDays = days;
-      selectedPlan = plan;
-      document.querySelectorAll(".dur-btn").forEach(b => b.classList.remove("active"));
-      if (el) el.classList.add("active");
-      updateModalPrice();
-    }
-
-    function updateModalPrice() {
-      if (!selectedGift) return;
-      let total = selectedGift.dayUzs * selectedDays;
-      if (selectedPlan === "monthly" || selectedDays >= 30) {
-        total = total * 0.9;
-      }
-      document.getElementById("mDaysText").textContent = selectedPlan === "monthly" ? "30 kun (oylik)" : `${selectedDays} kun`;
-      document.getElementById("mPerDayText").textContent = fmtUzs(selectedGift.dayUzs);
-      document.getElementById("mTotalText").textContent = fmtUzs(total);
-    }
-
-    function hideModal() {
-      document.getElementById("orderModal").classList.remove("open");
-    }
-
-    function closeModal(e) {
-      if (e.target.id === "orderModal") hideModal();
-    }
-
-    function submitOrder() {
-      if (!selectedGift) return;
-      const payload = {
-        action: "rent_gift",
-        id: selectedGift.id,
-        name: selectedGift.name,
-        days: selectedDays,
-        plan_type: selectedPlan
-      };
-
-      localOrders.unshift({
-        name: `${selectedGift.name} ${selectedGift.num}`,
-        days: selectedDays,
-        plan: selectedPlan,
-        ts: new Date().toLocaleTimeString()
-      });
-      localStorage.setItem("ag_orders", JSON.stringify(localOrders));
-      renderOrders();
-
-      if (tg && typeof tg.sendData === "function") {
-        tg.sendData(JSON.stringify(payload));
-        tg.close();
-      } else {
-        alert("Buyurtma yuborildi (brauzer rejimi): " + JSON.stringify(payload));
-        hideModal();
-      }
-    }
-
-    function renderOrders() {
-      const box = document.getElementById("myOrdersList");
-      if (!localOrders.length) {
-        box.innerHTML = `<div class="empty">Hali buyurtma yuborilmagan.</div>`;
-        return;
-      }
-      box.innerHTML = localOrders.map(o => `
-        <div class="tier-item">
-          <div>
-            <div style="font-weight:700;font-size:13px;">🎁 ${o.name}</div>
-            <div style="font-size:11px;color:var(--muted);">${o.days} kun (${o.plan}) • ${o.ts}</div>
-          </div>
-          <div class="tier-pill">Botga yuborildi</div>
-        </div>
-      `).join("");
-    }
-
-    function switchTab(tab) {
-      ["shop", "rentals", "bonus", "profile"].forEach(t => {
-        document.getElementById("tab-" + t).style.display = t === tab ? "block" : "none";
-        document.getElementById("nav-" + t).classList.toggle("active", t === tab);
-      });
-    }
-
-    function copyRef() {
-      const txt = document.getElementById("refLinkBox").textContent;
-      navigator.clipboard?.writeText(txt);
-      if (tg) tg.showAlert("Havola nusxalandi!");
-      else alert("Havola nusxalandi!");
-    }
-
-    function shareRef() {
-      const txt = document.getElementById("refLinkBox").textContent;
-      if (tg && tg.openTelegramLink) {
-        tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(txt)}&text=${encodeURIComponent("Telegram giftlarni ijaraga oling!")}`);
-      } else {
-        copyRef();
-      }
-    }
-
-    function openHow() {
-      const msg = "1. Giftni va muddatni tanlang\n2. Botga buyurtma yuboriladi\n3. To'lov chekini yuboring va tasdiqdan so'ng TON ulanadi.";
-      if (tg) tg.showAlert(msg);
-      else alert(msg);
-    }
-
-    initUser();
-    loadGiftsFromJson();
-    renderOrders();
-    setTimeout(() => document.getElementById("splash").classList.add("hide"), 900);
-  </script>
-</body>
-</html>
-
-          
+        document.getElementById("giftsGrid").innerHTML = `<div class="empty" style="grid-column:1/-1;">⚠️ ${esc(e.message)}</div>`;
+      
