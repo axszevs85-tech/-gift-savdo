@@ -160,4 +160,5 @@ async def sort_menu(q):
     kb = [[B(t, callback_data=f"s:{k}")] for k, t in SORTS.items()]
     kb.append([B("⬅️ Orqaga", callback_data="l:0")])
     await show(q, "↕️ <b>Saralash</b>", M(kb))
+
     
