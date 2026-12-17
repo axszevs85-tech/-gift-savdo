@@ -23,4 +23,4 @@ async def pay_tx(nft):
 
 async def connect_tonconnect(nft, link):
     return await client().connect_tonconnect(nft, link)
-    
+
