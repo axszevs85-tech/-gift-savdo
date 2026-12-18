@@ -46,7 +46,7 @@ async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
         ref = c.args[0][4:] if c.args and c.args[0].startswith("ref_") else ""
         if new and ref.isdigit() and int(ref) != uid:
             db.execute("INSERT OR IGNORE INTO refs(user_id,ref) VALUES(?,?)", (uid, int(ref)))
-        add_user(uid)
+        add_user(uid, u.effective_user.username)
         await u.message.reply_text(
             WELCOME, parse_mode=ParseMode.HTML, reply_markup=menu()
         )
@@ -143,4 +143,3 @@ def main():
 if __name__ == "__main__":
     main()
 
-    
