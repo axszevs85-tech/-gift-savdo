@@ -70,10 +70,19 @@ def markup():
         return 15.0
 
 
-def add_user(uid):
+try:
+    db.execute("ALTER TABLE users ADD COLUMN username TEXT")
+    db.commit()
+except sqlite3.OperationalError:
+    pass
+
+
+def add_user(uid, username=None):
     db.execute(
         "INSERT OR IGNORE INTO users(id,joined) VALUES(?,?)", (uid, int(time.time()))
     )
+    if username:
+        db.execute("UPDATE users SET username=? WHERE id=?", (username, uid))
     db.commit()
 
 
@@ -244,6 +253,15 @@ def to_ton(v):
     return n / 1e9 if n >= 1e6 else n
 
 
+def kind_of(name):
+    n = name.strip()
+    if n.startswith("@") or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", n):
+        return "usernames"
+    if n.startswith("+") or re.fullmatch(r"[\d\s]{6,}", n):
+        return "numbers"
+    return "gifts"
+
+
 def parse_gift(item):
     addr = deep_find(item, "nft_address", "address")
     if not addr:
@@ -291,6 +309,7 @@ def parse_gift(item):
         img = f"https://nft.fragment.com/gift/{slug}-{m.group(2)}.medium.jpg"
 
     return {
+        "kind": kind_of(name),
         "gid": hashlib.md5(str(addr).encode()).hexdigest()[:10],
         "addr": str(addr),
         "name": str(
@@ -329,7 +348,7 @@ async def load_catalog(force=False):
     logging.info("SAMPLE: %s", CAT["sample"])
 
     items = {}
-    for i in raw[:300]:
+    for i in raw[:100]:
         g = parse_gift(i)
         if g and g["price_uzs"] > 0:
             items[g["gid"]] = g
@@ -384,4 +403,5 @@ async def show(q, text, kb=None, photo=None):
         except Exception as e:
             logging.warning("Rasm yuborilmadi: %s", e)
     await msg.chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+
     
