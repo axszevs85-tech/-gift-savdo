@@ -29,9 +29,18 @@ DISCOUNT_4PLUS_PERCENT = float(os.getenv("DISCOUNT_4PLUS_PERCENT", "10"))
 MONTHLY_DISCOUNT_PERCENT = float(os.getenv("MONTHLY_DISCOUNT_PERCENT", "10"))
 PROFIT_BUFFER_PERCENT = float(os.getenv("PROFIT_BUFFER_PERCENT", "3"))
 
+# --- to'lov sozlamalari
+TON_WALLET = os.getenv("TON_WALLET", "").strip()  # sizning TON hamyon manzilingiz
+TONCENTER_KEY = os.getenv("TONCENTER_KEY", "").strip()  # ixtiyoriy (toncenter.com)
+STAR_UZS = float(os.getenv("STAR_UZS", "300"))  # 1 Telegram Star = necha so'm
+ORDER_TTL = int(os.getenv("ORDER_TTL_MIN", "120")) * 60  # to'lanmagan buyurtma umri
+
 PAGE_SIZE = 5
 HOME = [B("🏠 Menyu", callback_data="home")]
-PAID_STATUSES = ("preparing", "waiting_wallet", "waiting_link", "active", "finished")
+PAID_STATUSES = (
+    "preparing", "waiting_wallet", "waiting_link", "active", "finished",
+    "fulfilling", "done",
+)
 
 db = sqlite3.connect(DB_PATH, timeout=15, check_same_thread=False)
 db.executescript(
@@ -50,6 +59,21 @@ CREATE TABLE IF NOT EXISTS refs(user_id INTEGER PRIMARY KEY, ref INT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 """
 )
+db.commit()
+
+for _col in (
+    "method TEXT", "ton_amount REAL DEFAULT 0", "tx_hash TEXT",
+    "kind TEXT DEFAULT 'rent'", "target TEXT", "promo TEXT",
+    "stars INT DEFAULT 0", "paid_at INT DEFAULT 0",
+):
+    try:
+        db.execute(f"ALTER TABLE orders ADD COLUMN {_col}")
+    except sqlite3.OperationalError:
+        pass
+db.execute(
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_tx ON orders(tx_hash) WHERE tx_hash IS NOT NULL"
+)
+db.execute("CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, pct REAL, uses INT)")
 db.commit()
 
 
@@ -97,7 +121,7 @@ def move_status(oid, old, new):
 def user_completed_rentals(uid):
     ph = ",".join("?" * len(PAID_STATUSES))
     row = db.execute(
-        f"SELECT COUNT(*) FROM orders WHERE user_id=? AND status IN ({ph})",
+        f"SELECT COUNT(*) FROM orders WHERE user_id=? AND kind='rent' AND status IN ({ph})",
         (uid, *PAID_STATUSES),
     ).fetchone()
     return int(row[0]) if row else 0
@@ -130,6 +154,10 @@ def round_uzs(amount):
     return int(round(max(0.0, float(amount)), -2))
 
 
+def uzs_to_ton(uzs):
+    return float(uzs) / rate()
+
+
 def uzs_fmt(amount):
     n = round_uzs(amount)
     return f"{n:,}".replace(",", " ") + " so'm"
@@ -151,7 +179,7 @@ def short(addr):
 # ------------------------------------------------ narx va muddat hisob-kitobi
 
 
-def calc_rental_quote(gift, days, uid, plan_type="days"):
+def calc_rental_quote(gift, days, uid, plan_type="days", promo_pct=0.0):
     """
     Marketapp belgilagan bazaviy narx asosida ustama, muddat / oylik obuna
     va 4+ ijara chegirmasini hisoblaydi. Zarar kelmasligi uchun bazaviy
@@ -190,7 +218,16 @@ def calc_rental_quote(gift, days, uid, plan_type="days"):
     else:
         final_uzs = round_uzs(gross_uzs)
 
+    # promokod chegirmasi (bazaviy xavfsiz narxdan pastga tushmaydi)
+    applied_promo = 0.0
+    if promo_pct > 0:
+        after = round_uzs(max(final_uzs * (1.0 - promo_pct / 100.0), min_safe_uzs))
+        if after < final_uzs:
+            final_uzs = after
+            applied_promo = promo_pct
+
     return {
+        "promo_pct": applied_promo,
         "days": days,
         "plan_type": plan_type,
         "per_day_uzs": round_uzs(per_day_uzs),
