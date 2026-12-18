@@ -1,3 +1,4 @@
+import time
 import logging
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M
 from telegram.constants import ParseMode
@@ -113,6 +114,24 @@ async def admin_cb(q, c, d):
             PAID_STATUSES,
         ).fetchone()[0]
         net_profit = max(0.0, float(s) - float(b))
+
+        def period(since):
+            rs, rb, rn = db.execute(
+                f"SELECT COALESCE(SUM(price),0), COALESCE(SUM(base_price),0), COUNT(*) "
+                f"FROM orders WHERE status IN ({ph}) AND created>=?",
+                (*PAID_STATUSES, since),
+            ).fetchone()
+            return rn, max(0.0, float(rs) - float(rb))
+
+        now = int(time.time())
+        day0 = (now + 18000) // 86400 * 86400 - 18000  # Toshkent vaqti bilan bugun 00:00
+        t_n, t_p = period(day0)
+        w_n, w_p = period(now - 7 * 86400)
+        m_n, m_p = period(now - 30 * 86400)
+        run = db.execute(
+            "SELECT COALESCE(SUM((price-base_price)*1.0/MAX(days,1)),0) FROM orders WHERE status='active'"
+        ).fetchone()[0]
+        run = max(0.0, float(run))
         await show(
             q,
             "📊 <b>Statistika</b>\n\n"
@@ -120,6 +139,12 @@ async def admin_cb(q, c, d):
             f"🧾 Buyurtmalar: <b>{total}</b>\n"
             f"💰 To'langanlar: <b>{n}</b> ta · <b>{uzs_fmt(s)}</b>\n"
             f"📈 Taxminiy foyda: <b>{uzs_fmt(net_profit)}</b>\n"
+            f"\n💵 <b>Foyda</b>\n"
+            f"Bugun: <b>{uzs_fmt(t_p)}</b> ({t_n} ta)\n"
+            f"7 kun: <b>{uzs_fmt(w_p)}</b> ({w_n} ta)\n"
+            f"30 kun: <b>{uzs_fmt(m_p)}</b> ({m_n} ta)\n"
+            f"Faol ijaralardan kuniga: <b>{uzs_fmt(run)}</b>\n"
+            f"Faol ijaralardan oyiga: <b>{uzs_fmt(run * 30)}</b>\n\n"
             f"✅ Faol ijaralar: <b>{act}</b>\n"
             f"🗓 Oylik obunalar: <b>{monthly_n}</b> ta\n"
             f"🎉 4+ chegirmali: <b>{disc_n}</b> ta",
@@ -127,11 +152,12 @@ async def admin_cb(q, c, d):
         )
     elif d == "a:orders":
         rows = db.execute(
-            "SELECT id,name,price,status,plan_type FROM orders ORDER BY id DESC LIMIT 10"
+            "SELECT o.id,o.name,o.price,o.status,o.plan_type,u.username FROM orders o LEFT JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT 10"
         ).fetchall()
         lines = [
             f"<b>#{i}</b> {esc(n)} · {uzs_fmt(p)} · {'Oylik' if pt=='monthly' else 'Kunlik'} · {s}"
-            for i, n, p, s, pt in rows
+            + (f" · @{esc(un)}" if un else "")
+            for i, n, p, s, pt, un in rows
         ]
         await show(
             q,
@@ -151,4 +177,4 @@ async def admin_cb(q, c, d):
     elif d.startswith("paid:"):
         await wallet_paid(int(d[5:]), c)
 
-                        
+    
