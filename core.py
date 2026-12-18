@@ -348,10 +348,17 @@ async def load_catalog(force=False):
     logging.info("SAMPLE: %s", CAT["sample"])
 
     items = {}
-    for i in raw[:100]:
+    skipped = 0
+    for i in raw[:1000]:
         g = parse_gift(i)
         if g and g["price_uzs"] > 0:
             items[g["gid"]] = g
+        else:
+            skipped += 1
+    kinds = {}
+    for g in items.values():
+        kinds[g["kind"]] = kinds.get(g["kind"], 0) + 1
+    logging.info("Katalog: kelgan=%s, qabul=%s, tashlangan=%s, turlari=%s", len(raw), len(items), skipped, kinds)
 
     CAT["items"] = items
     CAT["ts"] = time.time()
@@ -404,4 +411,3 @@ async def show(q, text, kb=None, photo=None):
             logging.warning("Rasm yuborilmadi: %s", e)
     await msg.chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=kb)
 
-    
