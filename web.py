@@ -1,7 +1,7 @@
 import hashlib, hmac, json, logging, os, time
 from urllib.parse import parse_qsl
 from aiohttp import web
-from core import BOT_TOKEN, CAT, calc_rental_quote, db, load_catalog
+from core import BOT_TOKEN, add_user, CAT, calc_rental_quote, db, load_catalog
 from flow import STATUS, create_order, durations, order_message
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -25,7 +25,9 @@ async def index(request):
 
 async def api_data(request):
     body = await request.json()
-    uid = check_user(body.get("initData"))["id"]
+    user = check_user(body.get("initData"))
+    uid = user["id"]
+    add_user(uid, user.get("username"))
     try:
         await load_catalog()
     except Exception as e:
@@ -35,7 +37,7 @@ async def api_data(request):
     items = []
     for g in CAT["items"].values():
         quotes = {d: calc_rental_quote(g, d, uid)["price_uzs"] for d in durations(g)}
-        items.append({"id": g["gid"], "name": g["name"], "img": g["img"],
+        items.append({"id": g["gid"], "kind": g.get("kind", "gifts"), "name": g["name"], "img": g["img"],
                       "dayUzs": g["per_day_uzs"], "quotes": quotes})
     orders = [
         {"id": i, "name": n, "days": d, "price": p, "status": STATUS.get(s, s), "ends": e}
@@ -74,4 +76,4 @@ async def start_web(app):
     runner = web.AppRunner(site)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
-  
+    
