@@ -6,7 +6,7 @@ import marketapp as ma
 from catalog import view
 from core import (
     ADMIN_ID, CAT, CARD, HOME, WEBAPP_URL,
-    calc_rental_quote, db, esc, move_status, show, uzs_fmt,
+    add_user, calc_rental_quote, db, esc, move_status, show, uzs_fmt,
 )
 
 STATUS = {
@@ -139,6 +139,7 @@ async def receipt(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if not row:
         return
     oid, name, price, days, plan_type = row
+    add_user(u.effective_user.id, u.effective_user.username)
     plan_txt = "Oylik obuna (30 kun)" if plan_type == "monthly" else f"{days} kun"
     await u.message.forward(ADMIN_ID)
     await c.bot.send_message(
@@ -147,7 +148,8 @@ async def receipt(u: Update, c: ContextTypes.DEFAULT_TYPE):
         f"🧾 Buyurtma #{oid}: <b>{esc(name)}</b>\n"
         f"📅 Muddat: {plan_txt}\n"
         f"💰 Summa: <b>{uzs_fmt(price)}</b>\n"
-        f"👤 Foydalanuvchi ID: <code>{u.effective_user.id}</code>",
+        f"👤 Foydalanuvchi: {('@' + esc(u.effective_user.username)) if u.effective_user.username else 'username yo`q'}\n"
+        f"🆔 ID: <code>{u.effective_user.id}</code>",
         parse_mode="HTML",
         reply_markup=M(
             [[
@@ -240,4 +242,5 @@ async def sig(u: Update, c: ContextTypes.DEFAULT_TYPE):
             f = ", ".join(f"{k}: {v.annotation}" for k, v in cls.model_fields.items())
             out.append(f"{n}: {f}")
     await u.message.reply_text(("\n\n".join(out) or "topilmadi")[:3500])
-        
+
+    
