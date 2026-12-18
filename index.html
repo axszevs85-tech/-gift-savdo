@@ -471,7 +471,6 @@
   </style>
 </head>
 <body>
-
     <!-- Splash -->
   <div id="splash">
     <div class="splash-sub-top">GIFTING. REIMAGINED</div>
@@ -526,6 +525,9 @@
 
     <div class="chips">
       <button class="chip active" data-filter="all" onclick="setFilter('all', this)">Barchasi</button>
+      <button class="chip" data-filter="gifts" onclick="setFilter('gifts', this)">Giftlar</button>
+      <button class="chip" data-filter="usernames" onclick="setFilter('usernames', this)">Usernamelar</button>
+      <button class="chip" data-filter="numbers" onclick="setFilter('numbers', this)">Raqamlar</button>
       <button class="chip" data-filter="fav" onclick="setFilter('fav', this)">Yoqtirganlar</button>
     </div>
 
@@ -634,6 +636,7 @@
 
     const fmtUzs = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
 
+    const icon = (g) => ({ usernames: "@", numbers: "📱" }[g.kind] || "🎁");
     const esc = (s) => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 
     async function api(path, data) {
@@ -696,6 +699,7 @@
       const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
       let list = GIFTS.filter(g => {
         if (activeFilter === "fav" && !favs.includes(g.id)) return false;
+        if (["gifts", "usernames", "numbers"].includes(activeFilter) && g.kind !== activeFilter) return false;
         if (q && !g.name.toLowerCase().includes(q) && !g.num.toLowerCase().includes(q)) return false;
         return true;
       });
@@ -714,7 +718,7 @@
             <div class="gift-art">
               <div class="status-pill"><span class="dot-free"></span><span>Bo'sh</span></div>
               <button class="fav-btn" onclick="toggleFav('${g.id}', event)">${isFav ? "♥" : "♡"}</button>
-              ${g.img ? `<img src="${esc(g.img)}" alt="" onerror="this.outerHTML='🎁'" />` : "🎁"}
+              ${g.img ? `<img src="${esc(g.img)}" alt="" onerror="this.outerHTML='${icon(g)}'" />` : icon(g)}
             </div>
             <div class="gift-body">
               <div>
@@ -833,6 +837,3 @@
   </script>
 </body>
 </html>
-
-
-  
